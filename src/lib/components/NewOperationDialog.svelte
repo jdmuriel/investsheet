@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { preloadData } from '$app/navigation';
 	import type { SubmitFunction } from '$app/forms';
+	import { readPage } from '#lib/page-data.ts';
 	import Dialog from './Dialog.svelte';
 	import OperationCreator from './OperationCreator.svelte';
 
@@ -18,12 +18,11 @@
 	let loaded = $state<Record<string, any> | null>(null);
 	let rejected = $state<{ errors: string[]; warnings: string[]; raw?: Record<string, string> } | null>(null);
 	let problem = $state<string | null>(null);
-	// `preloadData` guarda lo que carga: cada lectura lleva su propio parámetro para que traiga los datos de ahora.
-	let reads = 0;
-	async function load(query: string) {
-		const r = await preloadData(`/movimientos/nuevo?${query}&lectura=${Date.now()}-${++reads}`);
-		if (r.type === 'loaded' && r.status === 200) ((loaded = r.data), (rejected = null));
-		else problem = r.type === 'error' ? r.error.message : 'No se ha podido abrir el formulario.';
+	let query = $state('');
+	async function load(next: string) {
+		const r = await readPage(`/movimientos/nuevo?${next}`, 'No se ha podido abrir el formulario.');
+		if ('data' in r) ((loaded = r.data), (rejected = null), (query = next));
+		else problem = r.error;
 	}
 	$effect(() => {
 		load(search.replace(/^\?/, ''));
@@ -47,6 +46,7 @@
 	{#if problem}
 		<p class="neg">{problem}</p>
 	{:else if loaded}
+		<p class="links"><a href="/movimientos/nuevo?{query}">Abrir en su página</a></p>
 		{#key loaded}
 			<OperationCreator data={loaded} {rejected} {submit} focus />
 		{/key}
@@ -61,5 +61,11 @@
 	}
 	.muted {
 		color: var(--muted);
+	}
+	.links {
+		display: flex;
+		gap: 1rem;
+		margin: 0 0 0.6rem;
+		font-size: 12px;
 	}
 </style>

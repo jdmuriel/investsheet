@@ -11,50 +11,41 @@
 		rejected?: { errors: string[]; warnings: string[]; raw?: Record<string, string> } | null;
 		/** En ventana emergente: envío sin recargar la página. */
 		submit?: SubmitFunction;
-		/** Al abrirse, el foco va al primer campo que falta, para seguir solo con el teclado. */
+		/** Al abrirse, foco en el formulario; tras «Guardar y añadir otra» quedan tipo, cuenta y fecha y se sigue por el valor. */
 		focus?: boolean;
 	}
 	let { data, rejected = null, submit, focus = false }: Props = $props();
-
-	let box: HTMLDivElement | undefined = $state();
-	$effect(() => {
-		if (!focus || !box) return;
-		// Tras «Guardar y añadir otra» quedan tipo, cuenta y fecha: se sigue por el valor.
-		const target = data.saved ? (box.querySelector('select[name=security]') ?? box.querySelector('select[name=account]')) : box.querySelector('select[name=type]');
-		(target as HTMLElement | null)?.focus();
-	});
 </script>
 
-<div bind:this={box}>
-	{#if data.saved && !rejected}
-		<p class="saved">
-			Guardado: <a href="/movimientos/{data.saved.id}">{data.saved.description}</a>.
-			{#each data.accounts.filter((a: { id: number }) => data.saved?.accountIds.includes(a.id)) as a (a.id)}
-				Saldo de {a.name}: {eur(data.balances[a.id])} {a.currency}.
-			{/each}
-		</p>
-	{/if}
+{#if data.saved && !rejected}
+	<p class="saved">
+		Guardado: <a href="/movimientos/{data.saved.id}">{data.saved.description}</a>.
+		{#each data.accounts.filter((a: { id: number }) => data.saved?.accountIds.includes(a.id)) as a (a.id)}
+			Saldo de {a.name}: {eur(data.balances[a.id])} {a.currency}.
+		{/each}
+	</p>
+{/if}
 
-	{#if data.copied}
-		<p class="saved">Copia de «{data.copied.description}» del {date(data.copied.date)}, con la fecha de hoy. Revisa los campos antes de guardar.</p>
-	{/if}
+{#if data.copied}
+	<p class="saved">Copia de «{data.copied.description}» del {date(data.copied.date)}, con la fecha de hoy. Revisa los campos antes de guardar.</p>
+{/if}
 
-	{#key `${data.saved?.id}-${data.copied?.id}`}
-		<OperationForm
-			accounts={data.accounts}
-			securities={data.securities}
-			holdings={data.holdings}
-			balances={data.balances}
-			schedules={data.schedules}
-			initial={data.initial}
-			{rejected}
-			action="/movimientos/nuevo?cartera={data.portfolioId}"
-			allowAnother
-			duplicate={data.copied != null}
-			{submit}
-		/>
-	{/key}
-</div>
+{#key `${data.saved?.id}-${data.copied?.id}`}
+	<OperationForm
+		accounts={data.accounts}
+		securities={data.securities}
+		holdings={data.holdings}
+		balances={data.balances}
+		schedules={data.schedules}
+		initial={data.initial}
+		{rejected}
+		action="/movimientos/nuevo?cartera={data.portfolioId}"
+		allowAnother
+		duplicate={data.copied != null}
+		{submit}
+		focus={focus ? (data.saved ? 'security' : 'first') : undefined}
+	/>
+{/key}
 
 <style>
 	.saved {

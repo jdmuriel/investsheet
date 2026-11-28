@@ -1,6 +1,7 @@
 <script lang="ts">
-	import { invalidateAll, preloadData } from '$app/navigation';
+	import { invalidateAll } from '$app/navigation';
 	import { date } from '#lib/format.ts';
+	import { readPage } from '#lib/page-data.ts';
 	import Dialog from './Dialog.svelte';
 	import OperationEditor from './OperationEditor.svelte';
 
@@ -10,19 +11,24 @@
 		onclose: () => void;
 		/** Tras guardar (con el id guardado) o borrar; la pantalla de debajo debe recargarse. */
 		ondone: (what: 'saved' | 'deleted', id: number) => void;
+		/** «Duplicar con la fecha de hoy» en la ventana de alta, con los parámetros de `/movimientos/nuevo`; sin él, se va a su página. */
+		onduplicate?: (search: string) => void;
 	}
-	let { id: initialId, onclose, ondone }: Props = $props();
+	let { id: initialId, onclose, ondone, onduplicate }: Props = $props();
 	// svelte-ignore state_referenced_locally
 	let id = $state(initialId);
 
 	let loaded = $state<Record<string, any> | null>(null);
 	let problem = $state<string | null>(null);
-	// `preloadData` guarda lo que carga: cada lectura lleva su propio parámetro para que traiga los datos de ahora.
-	let reads = 0;
 	async function load() {
-		const r = await preloadData(`/movimientos/${id}?lectura=${Date.now()}-${++reads}`);
-		if (r.type === 'loaded' && r.status === 200) loaded = r.data;
-		else problem = r.type === 'error' ? r.error.message : 'No se ha podido cargar el movimiento.';
+		const r = await readPage(`/movimientos/${id}`, 'No se ha podido cargar el movimiento.');
+		if ('data' in r) loaded = r.data;
+		else problem = r.error;
+	}
+	function duplicate(e: MouseEvent) {
+		if (!onduplicate || e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
+		e.preventDefault();
+		onduplicate(new URL((e.currentTarget as HTMLAnchorElement).href).search);
 	}
 	$effect(() => {
 		void id;
@@ -35,7 +41,7 @@
 		<p class="neg">{problem}</p>
 	{:else if loaded}
 		{#if loaded.record.supported}
-			<p class="links"><a href="/movimientos/nuevo?cartera={loaded.portfolioId}&copiar={loaded.record.id}">Duplicar con la fecha de hoy</a> <a href="/movimientos/{loaded.record.id}">Abrir en su página</a></p>
+			<p class="links"><a href="/movimientos/nuevo?cartera={loaded.portfolioId}&copiar={loaded.record.id}" onclick={duplicate}>Duplicar con la fecha de hoy</a> <a href="/movimientos/{loaded.record.id}">Abrir en su página</a></p>
 		{/if}
 		{#key loaded.record.id}
 			<OperationEditor
@@ -45,6 +51,7 @@
 					await Promise.all([load(), invalidateAll()]);
 				}}
 				onopen={(other) => ((loaded = null), (id = other))}
+				focus
 			/>
 		{/key}
 	{:else}

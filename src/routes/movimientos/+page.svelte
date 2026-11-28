@@ -343,7 +343,7 @@
 {/if}
 
 {#if editing != null}
-	<OperationDialog id={editing} onclose={() => (editing = null)} ondone={edited} />
+	<OperationDialog id={editing} onclose={() => (editing = null)} ondone={edited} onduplicate={(search) => ((editing = null), (creating = search))} />
 {/if}
 
 <style>

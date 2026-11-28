@@ -29,9 +29,19 @@
 		duplicate?: boolean;
 		/** Envío sin recargar la página (ventana emergente): quien lo da decide qué hacer con la respuesta. */
 		submit?: SubmitFunction;
+		/** Al montarse, foco en el primer campo (`first`) o en el valor (`security`, tras «Guardar y añadir otra»), para seguir solo con el teclado. */
+		focus?: 'first' | 'security';
 	}
-	let { accounts, securities, holdings, balances, schedules = {}, initial, rejected = null, imported = false, supported = true, action = '', allowAnother = false, duplicate = false, submit }: Props = $props();
+	let { accounts, securities, holdings, balances, schedules = {}, initial, rejected = null, imported = false, supported = true, action = '', allowAnother = false, duplicate = false, submit, focus }: Props = $props();
 	const enhanceIf = (node: HTMLFormElement, fn: SubmitFunction | undefined) => (fn ? enhance(node, fn) : undefined);
+
+	let formElement: HTMLFormElement | undefined = $state();
+	$effect(() => {
+		if (!focus || !formElement) return;
+		const first = formElement.querySelector<HTMLElement>('select:enabled, input:enabled:not([type=hidden]):not([type=checkbox])');
+		const target = focus === 'security' ? (formElement.querySelector<HTMLElement>('select[name=security]') ?? formElement.querySelector<HTMLElement>('select[name=account]') ?? first) : first;
+		untrack(() => target?.focus());
+	});
 
 	const CURRENCIES = ['EUR', 'USD', 'GBP', 'CHF', 'CAD', 'DKK', 'SEK', 'NOK'];
 	const NEW = 'nuevo';
@@ -219,7 +229,7 @@
 	const others = Object.entries(OPERATION_TYPES).filter(([, d]) => !('frequent' in d && d.frequent));
 </script>
 
-<form method="POST" {action} class="operation" use:enhanceIf={submit}>
+<form method="POST" {action} class="operation" use:enhanceIf={submit} bind:this={formElement}>
 	{#if rejected?.errors.length}
 		<ul class="errors">
 			{#each rejected.errors as e (e)}<li>{e}</li>{/each}

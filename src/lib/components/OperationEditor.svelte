@@ -13,8 +13,10 @@
 		ondone?: (what: 'saved' | 'deleted', location: string) => void;
 		onrefresh?: () => Promise<void>;
 		onopen?: (id: number) => void;
+		/** En ventana emergente: foco en el formulario al abrirse. */
+		focus?: boolean;
 	}
-	let { data, form = null, ondone, onrefresh, onopen }: Props = $props();
+	let { data, form = null, ondone, onrefresh, onopen, focus = false }: Props = $props();
 	const base = $derived(`/movimientos/${data.record.id}`);
 
 	// Sin `ondone` los formularios se envían como siempre; con él, la respuesta se trata aquí.
@@ -57,6 +59,7 @@
 	supported={data.record.supported}
 	action="{base}?/guardar"
 	{submit}
+	focus={focus ? 'first' : undefined}
 />
 
 {#if data.day.length > 1}

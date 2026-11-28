@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { invalidateAll, preloadData } from '$app/navigation';
+	import { invalidateAll } from '$app/navigation';
+	import { readPage } from '#lib/page-data.ts';
 	import Dialog from './Dialog.svelte';
 	import SecurityForm from './SecurityForm.svelte';
 
@@ -18,10 +19,9 @@
 	let loaded = $state<Record<string, any> | null>(null);
 	let problem = $state<string | null>(null);
 	$effect(() => {
-		// `preloadData` guarda lo que carga: con un parámetro propio, cada apertura trae los datos de ahora.
-		preloadData(`${path}?lectura=${Date.now()}`).then((r) => {
-			if (r.type === 'loaded' && r.status === 200) loaded = r.data;
-			else problem = r.type === 'error' ? r.error.message : 'No se ha podido cargar el valor.';
+		readPage(path, 'No se ha podido cargar el valor.').then((r) => {
+			if ('data' in r) loaded = r.data;
+			else problem = r.error;
 		});
 	});
 

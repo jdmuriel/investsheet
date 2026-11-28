@@ -104,7 +104,8 @@
 	const t = $derived(data.totals);
 	/** Cambio del dólar en grande y el resto de monedas debajo. */
 	const usd = $derived(data.fx.find((f) => f.currency === 'USD'));
-	const otherFx = $derived(data.fx.filter((f) => f.currency !== 'USD' && f.currency !== 'EUR'));
+	// La libra primero; el resto, por orden alfabético.
+	const otherFx = $derived(data.fx.filter((f) => f.currency !== 'USD' && f.currency !== 'EUR').sort((a, b) => Number(b.currency === 'GBP') - Number(a.currency === 'GBP') || a.currency.localeCompare(b.currency)));
 	let weightInfo = $state(false);
 
 	// Desde cada valor: su ficha en ventana emergente (al guardar se recarga el cuadro) y sus movimientos de todos los años.
@@ -142,7 +143,6 @@
 		{:else}
 			Sin precios
 		{/if}
-		· <a href="/precios">gestionar precios y tipos de cambio</a>
 	</span>
 </header>
 
@@ -162,8 +162,6 @@
 	<div><dt>PADI bruto</dt><dd>{eur(t.padiGross)} €</dd><dd class="sub">{eur(t.monthlyGross)} € al mes · RPD {pct(t.yieldGross)}</dd></div>
 	<div><dt>PADI neto</dt><dd>{eur(t.padiNet)} €</dd><dd class="sub">{eur(t.monthlyNet)} € al mes · YOC {pct(t.yocNet)}</dd></div>
 	<div><dt>Liquidez</dt><dd>{eur(t.liquidity)} €</dd><dd class="sub">{pct(t.liquidityPct)} del total</dd></div>
-	<div><dt>Valor de mercado</dt><dd>{eur(t.value)} €</dd><dd class="sub">{t.count} valores · coste {eur(t.reducedCost)} €</dd></div>
-	<div><dt>Capital aportado</dt><dd title="Aportaciones menos retiradas">{eur(t.capital)} €</dd><dd class="sub" title="Más el resultado de los años cerrados, que se considera reinvertido">Incluyendo reinversión: {eur(t.invested)} €</dd></div>
 	{#if usd || otherFx.length}
 		<div>
 			<dt><a href="/precios" title="Tipos de cambio del BCE: unidades de cada moneda por euro">Cambio {usd ? '$/€' : ''}</a></dt>
@@ -171,6 +169,8 @@
 			<dd class="sub">{#each otherFx as f, i (f.currency)}{i ? ' · ' : ''}<span title="Del {date(f.date)}">{symbol(f.currency)}/€ {rate(f.rate)}</span>{/each}</dd>
 		</div>
 	{/if}
+	<div><dt>Valor de mercado</dt><dd>{eur(t.value)} €</dd><dd class="sub">{t.count} valores · coste {eur(t.reducedCost)} €</dd></div>
+	<div><dt>Capital aportado</dt><dd title="Aportaciones menos retiradas">{eur(t.capital)} €</dd><dd class="sub" title="Más el resultado de los años cerrados, que se considera reinvertido">Incluyendo reinversión: {eur(t.invested)} €</dd></div>
 	<div><dt>Total</dt><dd>{eur(t.value + t.liquidity)} €</dd><dd class="sub" class:neg={t.totalGain < 0} title="Valor de mercado más liquidez menos lo aportado; el porcentaje es sobre lo aportado">resultado total {eur(t.totalGain)}&nbsp;€{#if t.capital > 0}&nbsp;({pct(t.totalGain / t.capital)}){/if}</dd></div>
 </dl>
 
@@ -510,16 +510,23 @@
 		background: var(--soft);
 		max-width: 60rem;
 	}
+	/* Las tarjetas estrechas (liquidez y cambio) ocupan menos para que quepan las siete en una línea. */
 	.tiles {
 		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(11.5rem, 1fr));
-		gap: 0.6rem;
+		grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+		gap: 0.5rem;
 		margin: 0.6rem 0 1rem;
 	}
+	@media (min-width: 1150px) {
+		.tiles {
+			grid-template-columns: 1fr 1fr 0.7fr 0.6fr 1fr 1fr 1fr;
+		}
+	}
 	.tiles div {
+		min-width: 0;
 		border: 1px solid var(--line);
 		border-radius: 6px;
-		padding: 0.5rem 0.7rem;
+		padding: 0.45rem 0.6rem;
 	}
 	.tiles dt {
 		font-size: 12px;
@@ -530,7 +537,7 @@
 	}
 	.tiles dd {
 		margin: 0;
-		font-size: 1.25rem;
+		font-size: 1.15rem;
 		font-weight: 600;
 		font-variant-numeric: tabular-nums;
 	}

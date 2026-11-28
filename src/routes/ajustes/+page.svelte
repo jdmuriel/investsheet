@@ -65,11 +65,6 @@
 </section>
 
 <section>
-	<h2>Precios</h2>
-	<p><a href="/precios">Precios y tipos de cambio</a>: estado de las fuentes y corrección de un precio a mano.</p>
-</section>
-
-<section>
 	<h2>Conectores</h2>
 	<p><a href="/ajustes/conectores">Conector MCP para Claude</a>: dirección del servidor y accesos concedidos, que se pueden revocar.</p>
 </section>

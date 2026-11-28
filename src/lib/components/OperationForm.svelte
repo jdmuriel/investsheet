@@ -1,10 +1,12 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { enhance } from '$app/forms';
 	import type { SubmitFunction } from '$app/forms';
 	import { parseDecimal, parseInput, type RawInput } from '#lib/engine/form.ts';
+	import { calendarMismatch, MONTH_NAMES } from '#lib/engine/dividends.ts';
 	import { buildOperation, isOperationType, OPERATION_TYPES, typeDefinition, type FieldName, type OperationType } from '#lib/engine/operations.ts';
 	import { MICRO } from '#lib/engine/types.ts';
-	import { eur, num } from '#lib/format.ts';
+	import { eur, num, price } from '#lib/format.ts';
 
 	interface Props {
 		accounts: { id: number; code: string; name: string; currency: string; closed?: number; foreignBroker?: number }[];
@@ -12,6 +14,8 @@
 		/** Acciones por valor y saldo por cuenta, sin contar la operación que se edita. */
 		holdings: Record<number, number>;
 		balances: Record<number, number>;
+		/** Calendario previsto vigente por valor: si el dividendo por acción no coincide, se avisa. */
+		schedules?: Record<number, { currency: string; months: number[] }>;
 		initial: RawInput;
 		/** Resultado de un envío rechazado. */
 		rejected?: { errors: string[]; warnings: string[]; raw?: RawInput } | null;
@@ -26,7 +30,7 @@
 		/** Envío sin recargar la página (ventana emergente): quien lo da decide qué hacer con la respuesta. */
 		submit?: SubmitFunction;
 	}
-	let { accounts, securities, holdings, balances, initial, rejected = null, imported = false, supported = true, action = '', allowAnother = false, duplicate = false, submit }: Props = $props();
+	let { accounts, securities, holdings, balances, schedules = {}, initial, rejected = null, imported = false, supported = true, action = '', allowAnother = false, duplicate = false, submit }: Props = $props();
 	const enhanceIf = (node: HTMLFormElement, fn: SubmitFunction | undefined) => (fn ? enhance(node, fn) : undefined);
 
 	const CURRENCIES = ['EUR', 'USD', 'GBP', 'CHF', 'CAD', 'DKK', 'SEK', 'NOK'];
@@ -61,6 +65,8 @@
 	});
 	const text = (n: number) => n.toFixed(2).replace('.', ',');
 
+	/** Acciones puestas solas con lo que hay en cartera: se cambian al cambiar de valor mientras no se toquen. */
+	let autoQuantity: string | null = null;
 	/** Porcentajes de retención de la operación copiada, cuando difieren de los del valor. */
 	let copiedRates = $state<{ source: number; dest: number } | null>(null);
 	// svelte-ignore state_referenced_locally
@@ -79,7 +85,7 @@
 		// Los gastos de una renta suelen ser el ajuste de céntimos de aquel cobro: no se copian.
 		if (type === 'DIVIDENDOS' || type === 'INTERESES') raw.fees = raw.cashTotal = '';
 		if (type === 'DIVIDENDOS' && held > 0 && raw.quantity) {
-			raw.quantity = String(held / MICRO).replace('.', ',');
+			raw.quantity = autoQuantity = String(held / MICRO).replace('.', ',');
 			suggestWithholding();
 		}
 	}
@@ -143,12 +149,37 @@
 	});
 
 	function securityChanged() {
-		if (!security) return;
 		copiedRates = null;
+		// Al buscar un valor tecleando se pasa por otros («S» elige SAB antes que SBUX): las acciones siguen al valor elegido.
+		const auto = !raw.quantity || raw.quantity === autoQuantity;
+		if (type === 'DIVIDENDOS' && auto) raw.quantity = autoQuantity = security && held > 0 ? String(held / MICRO).replace('.', ',') : '';
+		if (!security) return;
 		if (has('currency')) raw.currency = security.currency ?? account?.currency ?? 'EUR';
-		if (type === 'DIVIDENDOS' && !raw.quantity && held > 0) raw.quantity = String(held / MICRO).replace('.', ',');
 		suggestWithholding();
 	}
+	// Se sigue el valor elegido y no el evento `change`, que no todos los navegadores lanzan al moverse por la lista con el teclado.
+	// svelte-ignore state_referenced_locally
+	let lastSecurity = raw.security;
+	$effect(() => {
+		const chosen = raw.security;
+		if (chosen === lastSecurity) return;
+		lastSecurity = chosen;
+		untrack(securityChanged);
+	});
+
+	/** Dividendo por acción distinto del calendario previsto: puede que haya que actualizarlo. */
+	const calendarWarning = $derived.by(() => {
+		if (type !== 'DIVIDENDOS' || !security || !/^\d{4}-\d{2}/.test(raw.date)) return null;
+		const quantity = parseDecimal(raw.quantity);
+		const typed = parseDecimal(raw.price);
+		const amount = parseDecimal(raw.amount);
+		// Sin dividendo tecleado, el que sale del importe entre las acciones, con margen para el redondeo del importe.
+		const dps = typed ?? (amount && quantity ? amount / quantity : null);
+		const tolerance = typed != null ? 0.00005 : 0.006 / (quantity || 1);
+		const month = Number(raw.date.slice(5, 7));
+		const expected = calendarMismatch(schedules[security.id], month, currency, dps, tolerance);
+		return expected && { expected, month, own: (schedules[security.id]?.months[month - 1] ?? 0) > 0 };
+	});
 	function accountChanged() {
 		if (has('currency') && !raw.currency) raw.currency = account?.currency ?? 'EUR';
 		suggestWithholding();
@@ -254,7 +285,7 @@
 					{@const tickerField = field === 'security' ? 'newTicker' : 'newToTicker'}
 					<label>
 						{label}
-						<select name={field} bind:value={raw[field]} onchange={field === 'security' ? securityChanged : undefined}>
+						<select name={field} bind:value={raw[field]}>
 							<option value="">—</option>
 							<option value={NEW}>Valor nuevo…</option>
 							{#each securities.filter((s) => s.active !== 0 || holdings[s.id] || String(s.id) === raw[field]) as s (s.id)}<option value={String(s.id)}>{s.ticker}{s.name ? ` · ${s.name}` : ''}</option>{/each}
@@ -330,6 +361,13 @@
 			<input name="notes" bind:value={raw.notes} />
 		</label>
 	</div>
+
+	{#if calendarWarning && security}
+		<p class="calendar">
+			El calendario previsto de {security.ticker} tiene {calendarWarning.expected.map((e) => `${price(e)} ${currency}`).join(' o ')} por acción{calendarWarning.own ? ` en ${MONTH_NAMES[calendarWarning.month - 1]}` : ''}: quizá haya que
+			<a href="/dividendos/{security.id}" target="_blank" rel="noopener">actualizarlo</a>.
+		</p>
+	{/if}
 
 	{#if preview}
 		<section class="preview">
@@ -469,6 +507,12 @@
 		margin: 0 0 0.5rem;
 		padding: 0;
 		list-style: none;
+	}
+	.calendar {
+		margin: 0;
+		padding: 0.5rem 0.8rem;
+		border: 1px solid var(--neg);
+		border-radius: 6px;
 	}
 	.preview {
 		display: grid;

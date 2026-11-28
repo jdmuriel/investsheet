@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto, invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
+	import NewOperationDialog from '#lib/components/NewOperationDialog.svelte';
 	import OperationDialog from '#lib/components/OperationDialog.svelte';
 	import { amount, date, eur, num, pct, symbol } from '#lib/format.ts';
 	import type { PageProps } from './$types';
@@ -58,6 +59,19 @@
 		await goto(url.pathname + url.search, { replace: true, reset: false, refreshAll: true });
 	}
 
+	// Alta (y duplicado) en ventana emergente: tras cada guardado se recarga el listado de debajo.
+	let creating = $state<string | null>(null);
+	function create(e: MouseEvent) {
+		if (e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
+		e.preventDefault();
+		creating = new URL((e.currentTarget as HTMLAnchorElement).href).search;
+	}
+	async function created(id: number, last: boolean) {
+		if (!last) return invalidateAll();
+		creating = null;
+		await edited('saved', id);
+	}
+
 	let ledger: HTMLDivElement | undefined = $state();
 	// Abiertas o cerradas como se dejaron (cookie `metricas`, un año); sin preferencia, cerradas solo en móvil.
 	// svelte-ignore state_referenced_locally
@@ -113,7 +127,7 @@
 	</label>
 	{#if security}<span class="chip">Valor: <strong>{security}</strong> <a href={withoutSecurity} aria-label="Quitar el filtro de valor" title="Ver todos los valores">✕</a></span>{/if}
 	<span class="count">{visible.length} de {data.rows.length} movimientos</span>
-	<a class="new" href="/movimientos/nuevo?cartera={data.portfolioId}">Nuevo movimiento</a>
+	<a class="new" href="/movimientos/nuevo?cartera={data.portfolioId}" onclick={create}>Nuevo movimiento</a>
 	<label class="check desktop"><input type="checkbox" checked={showTotals} onchange={toggleTotals} /> Capital invertido y ganancias del año</label>
 	<a class="reconcile" href="/conciliacion?cartera={data.portfolioId}">Conciliar saldos</a>
 </form>
@@ -243,7 +257,7 @@
 			{#each visible as r (r.id)}
 				<tr id="op-{r.id}" class:saved={r.id === data.saved?.id}>
 					<td class="l actions">
-						{#if r.canCopy}<a href="/movimientos/nuevo?cartera={data.portfolioId}&copiar={r.id}" title="Duplicar con la fecha de hoy" aria-label="Duplicar {r.description}">⧉</a>{/if}
+						{#if r.canCopy}<a href="/movimientos/nuevo?cartera={data.portfolioId}&copiar={r.id}" onclick={create} title="Duplicar con la fecha de hoy" aria-label="Duplicar {r.description}">⧉</a>{/if}
 					</td>
 					<td class="l nowrap"><a href="/movimientos/{r.id}" title="Editar" onclick={(e) => edit(e, r.id)}>{date(r.date).slice(0, 6) + r.date.slice(2, 4)}</a></td>
 					<td class="l desc" title={r.description}>{r.description}</td>
@@ -311,7 +325,7 @@
 				</dl>
 				<p class="links">
 					<a href="/movimientos/{r.id}" onclick={(e) => edit(e, r.id)}>Editar</a>
-					{#if r.canCopy}<a href="/movimientos/nuevo?cartera={data.portfolioId}&copiar={r.id}">Duplicar con la fecha de hoy</a>{/if}
+					{#if r.canCopy}<a href="/movimientos/nuevo?cartera={data.portfolioId}&copiar={r.id}" onclick={create}>Duplicar con la fecha de hoy</a>{/if}
 				</p>
 			</details>
 		</li>
@@ -321,8 +335,12 @@
 <!-- Lo de arriba, repetido debajo para no tener que volver arriba tras desplazarse. -->
 <p class="bottom">
 	<span class="count">{visible.length} de {data.rows.length} movimientos</span>
-	<a class="new" href="/movimientos/nuevo?cartera={data.portfolioId}">Nuevo movimiento</a>
+	<a class="new" href="/movimientos/nuevo?cartera={data.portfolioId}" onclick={create}>Nuevo movimiento</a>
 </p>
+
+{#if creating != null}
+	<NewOperationDialog search={creating} onclose={() => (creating = null)} onsaved={created} />
+{/if}
 
 {#if editing != null}
 	<OperationDialog id={editing} onclose={() => (editing = null)} ondone={edited} />

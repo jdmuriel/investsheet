@@ -50,6 +50,7 @@
 	securities={data.securities}
 	holdings={data.holdings}
 	balances={data.balances}
+	schedules={data.schedules}
 	initial={data.initial}
 	rejected={saveResult}
 	imported={data.record.imported}

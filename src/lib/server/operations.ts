@@ -5,6 +5,7 @@ import { run, totalShares } from '../engine/engine.ts';
 import { parseInput, type RawInput } from '../engine/form.ts';
 import { buildOperation, type BuildContext, type BuiltOperation } from '../engine/operations.ts';
 import type { Operation } from '../engine/types.ts';
+import { currentSchedules } from './dividends.ts';
 import { listAccounts, listSecurities, loadOperations } from './store.ts';
 
 /** Saldo en que queda una cuenta tocada por la operación, justo tras ella. */
@@ -339,7 +340,10 @@ export function formContext(db: DatabaseSync, portfolioId: number, excludeId?: n
 	const balances: Record<number, number> = {};
 	for (const a of accounts) balances[a.id] = state.cash.get(a.id) ?? 0;
 	const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Madrid' }).format(new Date());
-	return { accounts, securities, holdings, balances, today };
+	// Calendario previsto vigente de cada valor, para avisar si el dividendo anotado no coincide.
+	const schedules: Record<number, { currency: string; months: number[] }> = {};
+	for (const [id, s] of currentSchedules(db, today)) schedules[id] = { currency: s.currency, months: s.months };
+	return { accounts, securities, holdings, balances, schedules, today };
 }
 
 /** Campos de un formulario enviado, como texto. */

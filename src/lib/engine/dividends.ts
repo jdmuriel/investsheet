@@ -56,3 +56,17 @@ export function scheduleBefore<T extends { validFrom: string }>(versions: T[], d
 	const sorted = [...versions].sort((a, b) => a.validFrom.localeCompare(b.validFrom));
 	return sorted.filter((v) => v.validFrom <= date).at(-1) ?? sorted.find((v) => v.validFrom > date) ?? null;
 }
+
+/**
+ * Dividendo por acción de un cobro frente al calendario previsto del valor, para avisar al anotarlo de que quizá
+ * haya que actualizar el calendario. Devuelve lo previsto (el del mes del cobro, o los importes del año si ese mes
+ * no tiene: el cobro puede adelantarse o atrasarse) o `null` si coincide o no se puede comparar (otra moneda, sin
+ * calendario). `tolerance` absorbe el redondeo cuando el dividendo sale de importe ÷ acciones.
+ */
+export function calendarMismatch(schedule: { currency: string; months: number[] } | null | undefined, month: number, currency: string, dps: number | null, tolerance = 0.00005): number[] | null {
+	if (!schedule || dps == null || !(dps > 0) || schedule.currency !== currency) return null;
+	const own = schedule.months[month - 1] || 0;
+	const expected = own > 0 ? [own] : [...new Set(schedule.months.filter((m) => m > 0))];
+	if (!expected.length) return null;
+	return expected.some((e) => Math.abs(e - dps) <= tolerance) ? null : expected;
+}

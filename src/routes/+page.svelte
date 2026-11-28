@@ -164,9 +164,9 @@
 	<div><dt>Liquidez</dt><dd>{eur(t.liquidity)} €</dd><dd class="sub">{pct(t.liquidityPct)} del total</dd></div>
 	{#if usd || otherFx.length}
 		<div>
-			<dt><a href="/precios" title="Tipos de cambio del BCE: unidades de cada moneda por euro">Cambio {usd ? '$/€' : ''}</a></dt>
+			<dt><a href="/precios" title="Tipos de cambio del BCE: unidades de cada moneda por euro">Cambio {usd ? 'USD/EUR' : ''}</a></dt>
 			{#if usd}<dd title="Del {date(usd.date)}">{rate(usd.rate)}</dd>{/if}
-			<dd class="sub">{#each otherFx as f, i (f.currency)}{i ? ' · ' : ''}<span title="Del {date(f.date)}">{symbol(f.currency)}/€ {rate(f.rate)}</span>{/each}</dd>
+			<dd class="sub">{#each otherFx as f, i (f.currency)}{i ? ' · ' : ''}<span title="Del {date(f.date)}">{f.currency}/EUR {rate(f.rate)}</span>{/each}</dd>
 		</div>
 	{/if}
 	<div><dt>Valor de mercado</dt><dd>{eur(t.value)} €</dd><dd class="sub">{t.count} valores · coste {eur(t.reducedCost)} €</dd></div>

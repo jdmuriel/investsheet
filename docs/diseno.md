@@ -1,27 +1,38 @@
 # Diseño
 
-Diseño técnico de la herramienta descrita en la [especificación](especificacion.md). **Estado: borrador para revisión.** Las cuestiones que necesitan decisión están en [§10](#10-cuestiones-abiertas).
+Diseño técnico de la herramienta descrita en la [especificación](especificacion.md). **Estado: describe la aplicación en producción** (fases 1 y 2, y la selección de la 3; esquema en la migración 10). Lo que aún no existe va marcado como *pendiente*, con su tarea de [plan.md](plan.md), que es donde se sigue el avance. Las decisiones tomadas sobre la migración están en [§10](#10-cuestiones-abiertas).
 
 ## 1. Resumen
 
 Una única aplicación web, desplegada como un contenedor en Fly.io, que se para sola cuando no se usa. Los datos viven en un fichero SQLite sobre un volumen persistente. Todo lo calculable (saldos, posiciones, coste, métricas) se recalcula a partir de las operaciones en cada consulta; no hay tablas de acumulados que puedan desincronizarse.
 
 ```
-Navegador (Chromebook / Android, PWA)
-        │ HTTPS  invest.jdmuriel.com
-        ▼
+Navegador (Chromebook / Android, PWA)      Asistentes (Claude)
+        │ HTTPS  invest.jdmuriel.com              │ /api/v1 (token) · /mcp (OAuth)
+        ▼                                         ▼
 Proxy de Fly ── arranca la máquina con la primera petición, la para al quedar inactiva
         ▼
 Aplicación (SvelteKit + Node)
-  ├─ interfaz y API
+  ├─ pantallas (src/routes)
+  ├─ API para asistentes y servidor MCP
   ├─ motor de cálculo (funciones puras sobre la lista de operaciones)
   └─ SQLite en /data (volumen de Fly)
         │
         ├─► Hoja de Google publicada como CSV ─ precios
         ├─► BCE ─ tipos de cambio oficiales
         ├─► Google ─ inicio de sesión
-        └─► Google Cloud Storage ─ copia externa
+        └─► Google Cloud Storage ─ copia externa (pendiente, 1.11)
 ```
+
+El código se reparte en tres capas, y las dependencias van siempre hacia abajo:
+
+| Capa | Carpeta | Qué hace |
+|---|---|---|
+| Rutas | `src/routes/` | Solo leen, llaman al motor y pintan; las acciones de formulario validan y llaman a la capa de servidor |
+| Servidor | `src/lib/server/` | Base de datos y migraciones, lectura y escritura de cada entidad, precios y cambios, autenticación, OAuth, API y copias |
+| Motor | `src/lib/engine/` | Cálculo puro, sin base de datos ni red, con pruebas |
+
+Los componentes compartidos están en `src/lib/components/`, el formato de números y fechas en `src/lib/format.ts`, y el servidor MCP en `src/lib/mcp/`.
 
 ## 2. Tecnología
 
@@ -32,8 +43,8 @@ Aplicación (SvelteKit + Node)
 | Base de datos | SQLite con el módulo integrado de Node (`node:sqlite`) y migraciones SQL propias | Un fichero; sin dependencias nativas que compilar; sobra para un usuario |
 | Decimales | Enteros: céntimos para importes y millonésimas para acciones | Evitar errores de coma flotante sin añadir dependencias |
 | Hoja de cálculo | ExcelJS | Importar la hoja antigua y generar la exportación de validación |
-| Gráficos | Chart.js | Suficiente para barras, líneas y sectores |
-| Pruebas | Vitest (motor de cálculo) y Playwright (flujos principales) | |
+| Gráficos | SVG dibujado en componentes Svelte propios (`PriceChart`, `CumulativeChart`, …) | Pocos gráficos y muy concretos; sin dependencias y con el mismo formato de números que el resto |
+| Pruebas | Vitest (motor, servidor, API y MCP). Playwright para los flujos principales, pendiente (1.16) | |
 | Contenedor | Imagen Node *slim* de varias etapas, con la última LTS (26) | Imagen pequeña: se paga por GB mientras la máquina está parada |
 
 La aplicación es instalable (`static/manifest.webmanifest`, iconos en `static/`) pero **no funciona sin conexión**: sin servidor no hay datos. No lleva *service worker*: Chrome ya no lo exige para instalar y así nunca se muestran datos de una caché antigua. Los ficheros de `static/` se sirven antes de comprobar la sesión, porque el navegador pide el manifiesto sin *cookies*. Los PNG se generan a partir de `icon.svg` e `icon-maskable.svg` (la versión «maskable» deja el dibujo dentro de la zona segura, el 80 % central).
@@ -46,7 +57,8 @@ Importes en **céntimos enteros** de su moneda. Cantidades, precios y tipos de c
 portfolio(id, name)
 account(id, portfolio_id, code, name, broker, currency, sort_order, closed, foreign_broker)
 security(id, ticker, price_ticker, name, country, currency, sector, supersector,
-         zone, tier, wht_source_pct, wht_dest_pct, reinvest, active)
+         zone, tier, wht_source_pct, wht_dest_pct, reinvest, active,
+         target_price, dividend_estimate)
 
 operation(id, portfolio_id, date, seq, type, account_id, security_id,
           quantity, price, currency, fx_rate,             -- datos informativos
@@ -75,7 +87,40 @@ dividend_change(id, security_id, date, old_annual, new_annual, currency, fx_rate
 
 Los precios y dividendos de valores que cotizan en peniques se guardan en libras. Las acciones y el efecto en euros de un cambio de dividendo no se guardan: se calculan por cartera con las acciones que había en la fecha.
 
-Las tablas de fases posteriores se añaden con su propia migración cuando se implementan. La 8 añade el orden por defecto de los valores de cada cartera (`portfolio_security`), el precio objetivo y el dividendo estimado del valor, y la selección mensual: `selection_entry` (valores de la selección de cada cartera y su posición; la lista sale de zona y *tier*), `selection_review` (revisión cerrada: fecha, propuestas y elección) y `selection_review_item` (lista, posición y precio de cada valor ese día). Los parámetros (máximos por *tier* y umbrales) van en `setting`.
+Fase 3, selección mensual (migración 8):
+
+```
+portfolio_security(portfolio_id, security_id, sort_order)         -- orden por defecto en el cuadro
+selection_entry(portfolio_id, security_id, position)             -- la lista sale de zona y tier
+selection_review(id, portfolio_id, date, proposals, choice, source, created_at)
+selection_review_item(review_id, security_id, list, position, price, currency)
+```
+
+Los parámetros de la selección (máximos por *tier* y umbrales) van en `setting`.
+
+Servidor de autorización del conector MCP (migración 10; §7):
+
+```
+oauth_client(id, name, redirect_uris, created_at)                 -- registro dinámico
+oauth_code(hash, client_id, redirect_uri, code_challenge, expires_at)
+oauth_grant(id, client_id, created_at, last_used_at)              -- se revoca en Ajustes → Conectores
+oauth_token(hash, grant_id, kind, expires_at)                     -- kind: access | refresh
+```
+
+**Migraciones** (`src/lib/server/migrations.ts`). Se aplican al abrir la base, cada una en su transacción, y la versión aplicada se guarda en `PRAGMA user_version`. Una migración ya desplegada no se modifica: cualquier cambio va en otra nueva.
+
+| Nº | Contenido |
+|---|---|
+| 1 | Esquema de la fase 1 |
+| 2 | `operation.input_json` |
+| 3 | La prima de las opciones pasa a ser renta del año, con tipos genéricos de compra y venta de opción |
+| 4 | `reconciliation` |
+| 5 | Borra tres «valores» que eran totales numéricos de la hoja |
+| 6 | Precios, cambios y calendario y cambios de dividendo |
+| 7 | Corrige cinco compras importadas con un lote duplicado |
+| 8 | Orden del cuadro, precio objetivo, dividendo estimado y selección mensual |
+| 9 | `account.foreign_broker`: el broker extranjero no retiene en destino |
+| 10 | Tablas OAuth |
 
 Puntos de diseño:
 
@@ -102,7 +147,19 @@ estado = {
 }
 ```
 
-De ese recorrido salen el listado de movimientos (RF-07), el estado a cualquier fecha (RF-10 a RF-14), las métricas anuales (RF-25) y la base del cuadro de cartera. Con unas 5.000 operaciones el recorrido completo tarda milisegundos, así que se hace en cada petición y se guarda en memoria mientras no cambien los datos.
+De ese recorrido salen el listado de movimientos (RF-07), el estado a cualquier fecha (RF-10 a RF-14), las métricas anuales (RF-25) y la base del cuadro de cartera. Con unos pocos miles de operaciones el recorrido completo tarda milisegundos, así que se repite en cada petición, sin caché.
+
+Módulos del motor (`src/lib/engine/`):
+
+| Módulo | Contenido |
+|---|---|
+| `engine.ts`, `types.ts` | Recorrido de las operaciones, lotes y FIFO; tipos y unidades (céntimos, millonésimas) |
+| `operations.ts`, `form.ts` | Efectos de cada tipo de operación a partir del formulario; los usan igual el servidor y la vista previa del navegador |
+| `check.ts` | Validación de un cambio en el registro: recalcula con y sin él y da errores (vender acciones que no hay) o avisos (saldo negativo) |
+| `portfolio.ts`, `market.ts` | Cuadro de cartera; interpretación de las fuentes de precios y cambios |
+| `dividends.ts`, `history.ts` | Cambios de dividendo; historial de cobros por mes, año y valor |
+| `goals.ts`, `selection.ts` | Objetivos anuales; selección mensual y series de precios |
+| `log-export.ts` | Registro con la disposición de la solapa `Log` y sus diferencias con la hoja |
 
 ### 4.1 Efecto de cada tipo de operación
 
@@ -146,7 +203,7 @@ Los lotes no se guardan: se reconstruyen en cada recorrido de las operaciones, d
 
 ### 4.3 Cálculos con precios
 
-El cuadro de cartera combina el estado del motor con el último precio, el tipo de cambio y el calendario de dividendos vigente, según las fórmulas del §6 de la especificación. No se guarda nada; solo las fotos (`snapshot`) congelan valores.
+El cuadro de cartera combina el estado del motor con el último precio, el tipo de cambio y el calendario de dividendos vigente, según las fórmulas del §6 de la especificación. No se guarda nada. Las fotos de cartera a cierre de trimestre y de año (RF-42), que congelarán esos valores, están pendientes (4.1).
 
 ## 5. Precios y tipos de cambio
 
@@ -155,11 +212,11 @@ El cuadro de cartera combina el estado del motor con el último precio, el tipo 
 | Pestaña | Columnas | Fórmula |
 |---|---|---|
 | `actual` | ticker, precio, moneda, fecha y hora | `GOOGLEFINANCE(ticker; "price")` |
-| `cierre` | ticker, fecha de cierre, precio | precio de cierre en el último fin de trimestre, con la fecha calculada en la propia hoja |
+| `cierre` | ticker, fecha de cierre, precio | precio de cierre en el último fin de trimestre, con la fecha calculada en la propia hoja (pendiente, con las fotos, 4.1) |
 
-La aplicación lee `actual` cuando la última lectura tiene más de 60 minutos y alguien abre el cuadro de cartera, sin hacerle esperar más de 4 segundos (si tarda más, se pinta con lo guardado). Cómo montar la hoja: [hoja-precios.md](hoja-precios.md). La pestaña `cierre` permite generar la foto trimestral aunque la aplicación estuviera parada ese día. La URL de la hoja es un secreto de configuración. Si la lectura falla se usa el último precio guardado, mostrando su fecha, y cualquier precio se puede corregir a mano.
+Al abrir el cuadro de cartera, la aplicación lee `actual` si la última lectura tiene más de 60 minutos, sin hacer esperar más de 4 segundos: si tarda más, pinta con lo guardado. Las lecturas que coinciden en el tiempo comparten la misma petición (`refreshMarketIfStale` en `src/lib/server/market.ts`). Desde `/precios` se puede forzar la lectura. Cómo montar la hoja: [hoja-precios.md](hoja-precios.md). La pestaña `cierre` servirá para generar la foto trimestral aunque la aplicación estuviera parada ese día. La URL de la hoja es un secreto de configuración (`PRICES_CSV_URL`). Si la lectura falla, se usa el último precio guardado mostrando su fecha y el error queda anotado en `setting`; cualquier precio se puede corregir a mano.
 
-**Tipos de cambio**: fichero diario de referencia del BCE, con su histórico. Se descargan las fechas que falten al arrancar y se guardan en `fx_rate`. Al registrar una operación en divisa se sugiere el cambio de su fecha (o el del último día hábil anterior).
+**Tipos de cambio**: fichero diario de referencia del BCE, con su histórico, guardado en `fx_rate`. Se pone al día en esa misma lectura como mucho cada 6 horas. Al registrar una operación en divisa, el formulario pide a `/movimientos/cambio` el cambio de su fecha, o el del último día hábil anterior.
 
 ## 6. Interfaz
 
@@ -168,13 +225,15 @@ La aplicación lee `actual` cuando la última lectura tiene más de 60 minutos y
 | `/` | Cuadro de cartera: totales, tabla por valor, previsión mensual, distribución | RF-19 a RF-24 |
 | `/precios` | Estado de las fuentes de precios y cambios, y precio a mano | RF-43 a RF-46 |
 | `/movimientos` | Listado de movimientos con acumulados, métricas y objetivos en cabecera | RF-07, RF-25, RF-26 |
-| `/movimientos/nuevo` | Alta por tipo de operación, y alta rápida por lotes | RF-01 a RF-06 |
-| `/valores` y `/valores/[ticker]` | Lista de valores en estudio y ficha de cada uno | RF-27 a RF-30 |
+| `/movimientos/nuevo` y `/movimientos/[id]` | Alta por tipo de operación (también duplicado); edición y borrado. La alta rápida por lotes está aplazada (1.9) | RF-01 a RF-05 |
 | `/dividendos` y `/dividendos/[id]` | Solapas «Cambios de dividendo», «Calendario previsto» e «Historial» (`?vista=`); el historial tiene las vistas Evolución, Mes, Valor y Tabla completa (`?ver=`). En la ficha, alta de un cambio | RF-16 a RF-18, RF-38, RF-40 |
 | `/seleccion` | Listas ordenables, revisión mensual, texto para copiar | RF-31 a RF-36 |
-| `/informes` | Top 50 y su evolución, evolución de la inversión, crecimiento de dividendos | RF-37 a RF-40 |
 | `/conciliacion` | Saldo real de cada cuenta frente al calculado, e historial de conciliaciones | RF-12 |
-| `/ajustes` | Cuentas y valores, objetivos anuales (`/ajustes/objetivos`), límites por *tier*, exportación de validación, copias y restauración | RF-47, RF-49 |
+| `/ajustes` | Cuentas (`/ajustes/cuentas`), valores (`/ajustes/valores` y su ficha), objetivos anuales (`/ajustes/objetivos`), conectores MCP autorizados (`/ajustes/conectores`), importación de los datos de la hoja que no son operaciones, exportación de validación, descarga de copia y restauración | RF-47, RF-49 |
+| `/valores` | *Pendiente (3.1)*: lista de valores en estudio y ficha de cada uno | RF-27 a RF-30 |
+| `/informes` | *Pendiente (fase 4)*: top 50 y su evolución, evolución de la inversión, crecimiento de dividendos | RF-37, RF-39, RF-40 |
+
+Rutas sin pantalla: `/auth/login`, `/auth/callback` y `/auth/logout` (inicio de sesión), `/health` (comprobación de salud de Fly), `/api/v1/…` (API, [api.md](api.md)), `/mcp` y `/oauth/…` (conector MCP, [mcp.md](mcp.md)), y `/ajustes/copia` y `/ajustes/validacion` (descargas).
 
 Un selector de cartera en la cabecera fija a cuál se refiere todo lo demás. La elección se recuerda en una *cookie* de un año. En el móvil, las tablas anchas se reducen a las columnas esenciales con detalle al tocar una fila, y el alta de operaciones es un formulario de una columna.
 
@@ -186,12 +245,12 @@ Un selector de cartera en la cabecera fija a cuál se refiere todo lo demás. La
 
 - Inicio de sesión con Google (OpenID Connect). Solo se admite **una dirección de correo**, configurada como secreto; cualquier otra cuenta se rechaza.
 - Sesión en *cookie* firmada, `HttpOnly`, `Secure`, `SameSite=Lax`, de 30 días.
-- Todas las rutas exigen sesión, salvo el inicio de sesión y una comprobación de salud sin datos.
+- Todas las rutas exigen sesión, salvo el inicio de sesión, una comprobación de salud sin datos y los ficheros de `static/`. La comprobación está en `src/hooks.server.ts`; el inicio de sesión, en `src/lib/server/auth.ts`. En desarrollo, sin secretos de acceso configurados, no se pide sesión.
 - La API para asistentes (`/api/v1`, [documentación](api.md)) es la excepción: no usa la sesión, sino un token propio (`API_TOKEN`) en la cabecera `Authorization`, comparado en tiempo constante. Sin token configurado está desactivada.
 - El servidor MCP (`/mcp`, [documentación](mcp.md)) acepta tokens OAuth emitidos por la propia aplicación, que hace de servidor de autorización para el único usuario: registro dinámico limitado a direcciones de vuelta de Claude y del bucle local, PKCE S256, consentimiento con la sesión del propietario, códigos y tokens guardados como hash, refresco con rotación y revocación en Ajustes → Conectores. También acepta `API_TOKEN`. Los metadatos de descubrimiento (`/.well-known/…`) y los puntos `/oauth/register` y `/oauth/token` son públicos.
 - Protección CSRF: la comprobación de origen de los envíos de formulario la hace `hooks.server.ts` (no SvelteKit), para poder exceptuar `/oauth/register` y `/oauth/token`, que llegan del servidor de Claude sin cabecera `Origin`.
 - HTTPS forzado; el certificado lo emite y renueva Fly con Let's Encrypt.
-- Secretos (cliente de Google, clave de sesión, URL de la hoja de precios, credencial de la copia) como secretos de Fly, nunca en el repositorio.
+- Secretos (cliente de Google `OAUTH_CLIENT_ID` y `OAUTH_CLIENT_SECRET`, `ALLOWED_EMAIL`, `SESSION_SECRET`, `API_TOKEN`, `PRICES_CSV_URL` y, cuando exista, la credencial de la copia externa) como secretos de Fly, nunca en el repositorio. La acción de despliegue copia los de Google desde los secretos del repositorio y genera `SESSION_SECRET` la primera vez; `API_TOKEN` y `PRICES_CSV_URL` se ponen a mano con `flyctl secrets set`.
 - Cada máquina de Fly es una microVM Firecracker aislada, y las instantáneas de volumen se guardan cifradas.
 
 ## 8. Despliegue y operación
@@ -203,6 +262,8 @@ Un selector de cartera en la cabecera fija a cuál se refiere todo lo demás. La
 | Máquina | `shared-cpu-1x`, 512 MB, una sola, en París (`cdg`); Madrid ya no admite recursos nuevos |
 | Volumen | 1 GB montado en `/data`, con retención de instantáneas de 30 días |
 | Parada y arranque | `auto_stop_machines = "stop"`, `auto_start_machines = true`, `min_machines_running = 0` |
+| Comprobación | `GET /health` cada 30 s |
+| Imagen | `Dockerfile` de dos etapas sobre `node:26-slim`; la de ejecución lleva solo `build/` (sin `node_modules`) |
 | Dominio | `fly certs add invest.jdmuriel.com` y un registro CNAME de `invest` hacia el nombre `.fly.dev` de la aplicación |
 | Red | IPv4 compartida e IPv6, sin IP dedicada |
 
@@ -227,17 +288,17 @@ Se empieza con `"stop"`. El modo `"suspend"` reanuda en décimas de segundo, per
 | Capa | Mecanismo | Retención |
 |---|---|---|
 | 1 | Instantánea diaria automática del volumen, en Fly | 30 días |
-| 2 | Copia externa a Google Cloud Storage | 60 copias diarias y una mensual indefinida |
+| 2 | Copia externa a Google Cloud Storage (*pendiente, 1.11*) | 60 copias diarias y una mensual indefinida |
 | 3 | Descarga manual desde `/ajustes` | la que decida el usuario |
 
-La copia externa funciona así: tras cada cambio se marca la base de datos como pendiente; a los dos minutos sin más cambios, y también al recibir la señal de parada, la aplicación genera una copia consistente (`VACUUM INTO`), la comprime y la sube como `diaria/AAAA-MM-DD.db.gz` y `mensual/AAAA-MM.db.gz`, sobrescribiendo las del mismo día y mes. Una regla de ciclo de vida del *bucket* borra las diarias con más de 60 días. La aplicación usa una cuenta de servicio con permiso solo sobre ese *bucket*.
+Hoy funcionan las capas 1 y 3. La descarga genera una copia consistente con `VACUUM INTO` (`src/lib/server/store.ts`). La copia externa, cuando se haga, funcionará así: tras cada cambio se marca la base de datos como pendiente; a los dos minutos sin más cambios, y también al recibir la señal de parada, la aplicación genera una copia consistente (`VACUUM INTO`), la comprime y la sube como `diaria/AAAA-MM-DD.db.gz` y `mensual/AAAA-MM.db.gz`, sobrescribiendo las del mismo día y mes. Una regla de ciclo de vida del *bucket* borra las diarias con más de 60 días. La aplicación usa una cuenta de servicio con permiso solo sobre ese *bucket*.
 
 **Restaurar** es subir un fichero de copia desde `/ajustes`: la aplicación lo valida, guarda antes una copia de la base actual y lo sustituye. Es el mismo mecanismo que carga la migración inicial.
 
 ### 8.3 Entornos y despliegue
 
-- **Local**: `npm run dev` con una base de datos de ejemplo generada con datos ficticios.
-- **Producción**: `fly deploy` desde una acción de GitHub al fusionar en `main`, con un *token* de despliegue guardado como secreto del repositorio. Las migraciones de esquema se aplican al arrancar, tras una copia automática.
+- **Local**: `npm run dev` sobre `data/invest.db` (o la carpeta que indique `DATA_DIR`). Sin esa base, arranca con una vacía; para trabajar con datos reales se usa una copia descargada de producción, que nunca se versiona. Las pruebas crean bases en memoria con datos inventados.
+- **Producción**: la acción `.github/workflows/desplegar.yml` hace `flyctl deploy --remote-only` con cada cambio en `main` que no sea solo documentación, usando un *token* de despliegue guardado como secreto del repositorio. Las migraciones de esquema se aplican al arrancar, cada una en su transacción. No se hace una copia antes de migrar: la red de seguridad es la instantánea diaria del volumen, y conviene descargar una copia antes de desplegar un cambio de esquema delicado.
 
 ## 9. Migración y validación
 
@@ -273,15 +334,6 @@ Diferencias esperadas frente a la hoja, que el informe de importación detalla (
 - **Capa gratuita de Google Cloud Storage**: según fuentes de terceros cubre 5 GB solo en regiones de EE. UU.; se confirma al crear el *bucket*. Fuera de ella, el coste de unos megas seguiría siendo de céntimos.
 - **Precio de cierre trimestral en la hoja de precios**: hay que probar que `GOOGLEFINANCE` devuelve el histórico de todos los mercados usados.
 
-## 11. Plan de la fase 1
+## 11. Plan
 
-| Paso | Entregable |
-|---|---|
-| 1 | Esqueleto del proyecto, esquema y migraciones, datos de ejemplo ficticios |
-| 2 | Motor de cálculo con pruebas para cada tipo de operación |
-| 3 | Importador del Excel con informe de diferencias |
-| 4 | Listado de movimientos con acumulados y métricas anuales |
-| 5 | Alta, edición y borrado de operaciones; alta rápida por lotes |
-| 6 | Inicio de sesión, copias y restauración |
-| 7 | Despliegue en Fly.io y carga de la migración |
-| 8 | Exportación de validación con el formato de `Log` |
+El plan por fases, el estado de cada tarea y el diario de sesiones están en [plan.md](plan.md).

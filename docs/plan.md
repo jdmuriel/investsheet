@@ -265,6 +265,7 @@ Tareas que el propietario ha decidido dejar para mucho más adelante; no se abor
 | 2026-11-26 | `/dividendos` en solapas (cambios, calendario e historial) y tarea 4.3: historial de cobros con evolución, comparación mensual con su texto, cobros por valor y tabla completa. Los cobros incluyen ventas de derechos y devoluciones de prima. Comparado con la columna BL de `Control cartera` (C11). Fusionado en `main` y desplegado. |
 | 2026-11-27 | Retoques del historial de dividendos: la vista Mes deja de compararse con el trimestre anterior (texto y columnas) y la tabla completa ordena los valores como la cartera (`sort_order`), no por su posición en el cuadro. |
 | 2026-11-27 | Cartera: la tarjeta de capital muestra en grande lo aportado y debajo lo que incluye la reinversión; tarjeta nueva con el cambio $/€ y debajo el resto de monedas (BCE). Ajustes enlaza con Precios, y Precios guarda la dirección de edición de la hoja (`prices_sheet_url`) para el botón «Abrir hoja de precios». |
+| 2026-11-30 | `diseno.md` puesto al día con el código: capas, módulos del motor, migraciones 2 a 10 y tablas OAuth, rutas reales, gráficos SVG propios, precios y cambios a demanda, secretos y despliegue; lo que falta va marcado como pendiente con su tarea. El plan de la fase 1 se sustituye por un enlace a este fichero. |
 
 ## Ideas para más adelante
 

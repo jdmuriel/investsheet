@@ -245,7 +245,7 @@ Situación de cada requisito a 16 de noviembre de 2026. Los requisitos no cambia
 | RF-03 | Sugerencia del tipo de cambio oficial | Hecho; pendiente de verse en producción con datos del BCE |
 | RF-06 | Entrada en cualquier orden y por lotes | La entrada en cualquier orden, hecha. El **alta rápida por lotes queda aplazada** por decisión del propietario |
 | RF-07 | Listado de movimientos con acumulados | Hecho |
-| RF-09 | Importación de extractos CSV | Fase 4 |
+| RF-09 | Importación de extractos | MyInvestor hecho contra la API de su aplicación (Ajustes → «Importar desde MyInvestor», [myinvestor.md](myinvestor.md)), sin probar aún con datos reales. Degiro e Interactive Brokers, fase 4 |
 | RF-10 a RF-12 | Saldos, capital y conciliación | Hecho |
 | RF-13 a RF-15 | Posiciones, coste y lotes FIFO | Hecho |
 | RF-16 a RF-18 | Calendario y cambios de dividendo | Hecho. El calendario anterior a la migración no se puede reconstruir |

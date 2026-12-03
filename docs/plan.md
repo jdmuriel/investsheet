@@ -61,10 +61,6 @@ Objetivo: poder dejar de usar la solapa `Log`.
   - [x] Duplicar un movimiento desde su fila del listado (⧉), con la fecha de hoy: las acciones se ponen al día y el importe y las retenciones se recalculan con la misma proporción.
   - [x] Tipo de cambio tecleable al revés (euros por unidad de la moneda); se guarda siempre «moneda por euro» y el navegador recuerda la preferencia.
 - [x] **1.10 Mantenimiento de cuentas y valores**: alta y edición desde Ajustes (`/ajustes/cuentas`, `/ajustes/valores`; lógica en `src/lib/server/masters.ts`), con auditoría. Las cuentas cerradas y los valores inactivos dejan de ofrecerse al dar de alta movimientos. 🟢
-- [ ] **1.11 Copia externa automática a Google Cloud Storage** (diseño §8.2). 🟡
-  - [ ] *Propietario*: crear el *bucket* y una cuenta de servicio con permiso solo sobre él; guardar su clave como secreto.
-  - [ ] Subida tras cada cambio (con espera de 2 minutos) y al recibir la señal de parada. 🟡
-  - [ ] Regla de ciclo de vida: 60 copias diarias, mensuales indefinidas. 🟢
 - [x] **1.12 Exportación de validación con el formato de `Log`** (RF-49), con solapa de diferencias. Desde Ajustes o con `npm run validar`; cálculo en `src/lib/engine/log-export.ts`, libro en `src/lib/server/validation.ts`. 🟡
 - [x] **1.13 Mejoras del listado.** 🟢
   - [x] Columnas de acumulados siempre visibles: fijas a la derecha en pantallas anchas.
@@ -74,12 +70,12 @@ Objetivo: poder dejar de usar la solapa `Log`.
   - [x] Conciliación (`/conciliacion`): introducir el saldo real del broker y ver la diferencia (RF-12). Queda anotada en la tabla `reconciliation` (migración 4).
 - [x] **1.14 Objetivos anuales** (RF-26): el importador toma los de la cabecera de cada registro; se editan en Ajustes → Objetivos (`/ajustes/objetivos`, lógica en `src/lib/server/goals.ts`) y el listado muestra su consecución junto a las métricas (`src/lib/engine/goals.ts`). 🟢
 - [x] **1.15 Aplicación instalable**: manifiesto, icono propio (también para iOS y como icono «maskable» de Android) y accesos directos a «Nuevo movimiento» y «Movimientos». Sin *service worker* ni uso sin conexión (diseño §2). 🟢
-- [ ] **1.16 Pruebas de extremo a extremo** de los flujos principales con Playwright. 🟡
+- [ ] ~~**1.16 Pruebas de extremo a extremo** de los flujos principales con Playwright.~~ **Cancelada** (2026-12-03): no compensa en una aplicación personal.
 - [x] **1.18 API para asistentes** ([documentación](api.md)): consulta de estado y operaciones, y alta, edición y borrado con simulación previa, en `/api/v1` con token (`API_TOKEN`). Lógica en `src/lib/server/api.ts`. 🔴
   - [x] *Propietario*: crear el secreto `API_TOKEN` en Fly y guardarlo como secreto de red del entorno de Claude Code. Comprobado el 2026-11-19.
 - [x] **1.19 Servidor MCP con OAuth** ([documentación](mcp.md)): `/mcp` (Streamable HTTP sin sesiones) con las herramientas de `src/lib/mcp/` sobre `api.ts`, y la aplicación como servidor de autorización OAuth 2.1 (registro dinámico, PKCE, refresco con rotación; migración 10). Accesos revocables en Ajustes → Conectores. Acepta también `API_TOKEN` (Claude Code en la nube). 🔴
   - [ ] *Propietario*: tras desplegar, añadir el conector en Claude (Ajustes → Conectores → personalizado, `https://invest.jdmuriel.com/mcp`) y dar acceso.
-- [ ] **1.17 Periodo en paralelo**: un mes registrando en la hoja y en la aplicación, comparando con la exportación de validación.
+- [ ] **1.17 Periodo en paralelo** (en curso): un mes registrando en la hoja y en la aplicación, comparando con la exportación de validación.
 
 ## Fase 2 — Cartera y dividendos
 
@@ -105,6 +101,10 @@ Objetivo: poder dejar de usar `Control cartera` y `Variación divs`.
 
 Objetivo: poder dejar de usar la hoja.
 
+- [ ] **1.11 Copia externa automática a Google Cloud Storage** (diseño §8.2). 🟡 Pasada desde la fase 1 el 2026-12-03: no es crítica y el propietario quiere repensarla.
+  - [ ] *Propietario*: crear el *bucket* y una cuenta de servicio con permiso solo sobre él; guardar su clave como secreto.
+  - [ ] Subida tras cada cambio (con espera de 2 minutos) y al recibir la señal de parada. 🟡
+  - [ ] Regla de ciclo de vida: 60 copias diarias, mensuales indefinidas. 🟢
 - [ ] **3.1 Valores en estudio** (RF-27 a RF-30): migración de esquema, importación de la solapa, lista y ficha editable, aviso de objetivo sin revisar. 🟡
 - [x] **3.2 Selección mensual** (RF-31 a RF-36) en `/seleccion`: cuatro listas (España, resto del mundo, EE. UU. y sin *tier*) ordenables arrastrando o con flechas; invertido con aviso del máximo por *tier* y zona, RPD, precio, objetivo, distancia y variación desde la última revisión; línea resumen con el formato de la hoja, copiable por valor, por lista o entera; cierre de revisión con el precio del día, propuestas y elección; parámetros editables. Importa de `Selección` las listas, *tiers*, objetivos, parámetros y las 34 revisiones, y da de alta los candidatos que no estaban. Cálculo en `src/lib/engine/selection.ts`, datos en `src/lib/server/selection.ts`, migración 8. 🟡
   - [x] Dibujar la evolución mensual de precios de cada valor: línea en cada fila (columna «Evolución») que al pulsarla despliega el gráfico con el objetivo y el detalle de cada revisión (`src/lib/components/PriceChart.svelte`; serie en `priceSeries` del motor).
@@ -120,12 +120,7 @@ Objetivo: poder dejar de usar la hoja.
 - [ ] **4.4 Evolución de la inversión** (RF-39). 🟢
 - [ ] **4.5 Crecimiento de dividendos**: orgánico frente a compras (RF-40). 🟡 Hecho mes a mes en la vista Mes del historial (reparto de cada diferencia entre acciones, dividendo por acción y tipo de cambio); falta el resumen anual por valor.
 - [ ] **4.6 Importación de extractos CSV** de Degiro e Interactive Brokers (RF-09). 🔴
-- [ ] **4.7 Importación desde MyInvestor contra su API** (RF-09). 🔴 Ninguna exportación de MyInvestor trae el desglose de los dividendos: el `salida.xls` de Inversis («Consulta de operaciones») y los movimientos de la cuenta solo dan el neto, y no llegan correos del cobro de dividendos. La API interna de la aplicación de MyInvestor sí lo da, y es lo que usaría el importador:
-  - Dividendos: `/broker/v2/financial-events?accountId=` y `/broker/v2/financial-events/{id}`, con bruto (`taxSharesMarketExpenses`), retención en origen (`taxSharesOriginWithholding`) y en destino (`taxSharesDestinationWithholding`) por acción; se cruzan con el abono `ABONO DE DIVIDENDO` de la cuenta, cuyo concepto lleva «NOMBRE @ títulos».
-  - Compras y ventas: `/broker/v2/stock-orders` y `/broker/v2/stock-orders/{id}`, con títulos ejecutados, precio en la divisa, bruto, neto, comisiones e ISIN.
-  - Referencia: [finanze/finanze](https://github.com/finanze/finanze), `finanze/infrastructure/client/entity/financial/myinvestor/v2/` (`myinvestor_client.py` para el inicio de sesión y las llamadas, `myinvestor_fetcher.py` para el cruce y la comprobación bruto − retenciones = neto). Su licencia es AGPL: sirve para conocer la API, no para copiar código.
-  - Por resolver: el inicio de sesión (usuario, contraseña y a veces doble factor), dónde guardar la credencial, y el tipo de cambio de los dividendos en divisa, que la API no parece dar (finanze solo acepta los cobrados en euros); si falta, se toma el del BCE de la fecha y la operación queda marcada para revisarla. Es una API no documentada y puede cambiar sin aviso.
-  - Otras fuentes vistas, sin retenciones o solo para compras y ventas: [fleveque/dividend-portfolio](https://github.com/fleveque/dividend-portfolio) (dividendos netos desde `salida.xls`), [blastik/myinvestor-importer-addon](https://github.com/blastik/myinvestor-importer-addon) (movimientos y fondos de Inversis) e [IgnacioMurubeCrego/myInvestor-Email-Processor](https://github.com/IgnacioMurubeCrego/myInvestor-Email-Processor) (correos de compra y venta, que sí traen retención en origen y destino).
+- [ ] **4.7 Importación desde MyInvestor contra su API** (RF-09): dividendos con su desglose de retenciones, compras y ventas. 🔴 Notas de diseño en [myinvestor.md](myinvestor.md).
 
 ## Mejoras pedidas por el propietario (2026-11-21)
 

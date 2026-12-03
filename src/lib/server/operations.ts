@@ -20,8 +20,10 @@ export interface SaveOptions {
 	confirmed?: boolean;
 	/** Valida y calcula, pero no guarda nada. */
 	dryRun?: boolean;
-	/** Origen que se anota en la operación: `manual` (formulario) o `api`. */
-	source?: 'manual' | 'api';
+	/** Origen que se anota en la operación: `manual` (formulario), `api` o el extracto importado (`myinvestor`). */
+	source?: 'manual' | 'api' | 'myinvestor';
+	/** Referencia del movimiento importado (solo en altas), para no importarlo dos veces. */
+	externalRef?: string;
 }
 
 /** Operación guardada, con lo necesario para rellenar el formulario de edición. */
@@ -167,7 +169,7 @@ function checkAgainstLedger(db: DatabaseSync, portfolioId: number, before: Opera
  * descripción, notas, el valor al que se atribuye y la etiqueta de su moneda; si no, los efectos se generan de nuevo. Los avisos (saldo negativo)
  * necesitan `confirmed`.
  */
-function submit(db: DatabaseSync, portfolioId: number, id: number | null, form: RawInput, { confirmed = false, dryRun = false, source = 'manual' }: SaveOptions): SubmitResult {
+function submit(db: DatabaseSync, portfolioId: number, id: number | null, form: RawInput, { confirmed = false, dryRun = false, source = 'manual', externalRef }: SaveOptions): SubmitResult {
 	const raw: RawInput = Object.fromEntries(Object.entries(form).map(([k, v]) => [k, v.trim()]));
 	const keepEffects = raw.keepEffects === '1';
 	const notes = raw.notes ?? '';
@@ -229,6 +231,7 @@ function submit(db: DatabaseSync, portfolioId: number, id: number | null, form: 
 
 		const old = id == null ? null : snapshot(db, id);
 		const savedId = write(db, portfolioId, id, seq, built, notes, raw, source);
+		if (id == null && externalRef) db.prepare('UPDATE operation SET external_ref = ? WHERE id = ?').run(externalRef, savedId);
 		audit(db, savedId, id == null ? 'create' : 'update', old, snapshot(db, savedId));
 		return { ok: true, id: savedId, description: built.description, balances, operation: built };
 	});

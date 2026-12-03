@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { DatabaseSync } from 'node:sqlite';
-import { migrate, openDatabase } from './db.ts';
+import { openDatabase } from './db.ts';
+import { MIGRATIONS } from './migrations.ts';
 import { currentSchedules, deleteChange, deleteScheduleVersion, listChanges, saveSchedule, scheduleVersions } from './dividends.ts';
 import { fxOn, latestFx, latestQuotes, marketStatus, refreshFx, refreshPrices, saveManualPrice, savePrice } from './market.ts';
 
@@ -79,8 +80,8 @@ describe('fechas de la hoja de precios', () => {
 		// Precios bien fechados que no se tocan: uno antiguo de la hoja leído ese mismo día y uno de la hoja antigua.
 		put.run(UKCO, '2030-05-11', 10, 'GBP', 'sheet', '2030-05-11 18:00:00');
 		put.run(UKCO, '2030-01-12', 9, 'GBP', 'legacy', '2030-12-05 10:00:00');
-		db.exec('PRAGMA user_version = 10');
-		migrate(db);
+		// Solo la migración 11: las posteriores ya están aplicadas.
+		db.exec(MIGRATIONS.find((m) => m.version === 11)!.sql);
 		const rows = (id: number) => db.prepare('SELECT date, price, source FROM price WHERE security_id = ? ORDER BY date').all(id).map((r) => ({ ...r }));
 		expect(rows(ACME)).toEqual([
 			{ date: '2030-12-01', price: 12, source: 'sheet' },

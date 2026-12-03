@@ -1,6 +1,6 @@
 # Diseño
 
-Diseño técnico de la herramienta descrita en la [especificación](especificacion.md). **Estado: describe la aplicación en producción** (fases 1 y 2, y la selección de la 3; esquema en la migración 11). Lo que aún no existe va marcado como *pendiente*, con su tarea de [plan.md](plan.md), que es donde se sigue el avance. Las decisiones tomadas sobre la migración están en [§10](#10-cuestiones-abiertas).
+Diseño técnico de la herramienta descrita en la [especificación](especificacion.md). **Estado: describe la aplicación en producción** (fases 1 y 2, y la selección de la 3; esquema en la migración 12). Lo que aún no existe va marcado como *pendiente*, con su tarea de [plan.md](plan.md), que es donde se sigue el avance. Las decisiones tomadas sobre la migración están en [§10](#10-cuestiones-abiertas).
 
 ## 1. Resumen
 
@@ -21,6 +21,7 @@ Aplicación (SvelteKit + Node)
         ├─► Hoja de Google publicada como CSV ─ precios
         ├─► BCE ─ tipos de cambio oficiales
         ├─► Google ─ inicio de sesión
+        ├─► MyInvestor ─ movimientos, a petición (importación)
         └─► Google Cloud Storage ─ copia externa (pendiente, 1.11)
 ```
 
@@ -44,7 +45,7 @@ Los componentes compartidos están en `src/lib/components/`, el formato de núme
 | Decimales | Enteros: céntimos para importes y millonésimas para acciones | Evitar errores de coma flotante sin añadir dependencias |
 | Hoja de cálculo | ExcelJS | Importar la hoja antigua y generar la exportación de validación |
 | Gráficos | SVG dibujado en componentes Svelte propios (`PriceChart`, `CumulativeChart`, …) | Pocos gráficos y muy concretos; sin dependencias y con el mismo formato de números que el resto |
-| Pruebas | Vitest (motor, servidor, API y MCP). Playwright para los flujos principales, pendiente (1.16) | |
+| Pruebas | Vitest (motor, servidor, API y MCP). Sin pruebas de extremo a extremo (1.16, cancelada) | |
 | Contenedor | Imagen Node *slim* de varias etapas, con la última LTS (26) | Imagen pequeña: se paga por GB mientras la máquina está parada |
 
 La aplicación es instalable (`static/manifest.webmanifest`, iconos en `static/`) pero **no funciona sin conexión**: sin servidor no hay datos. No lleva *service worker*: Chrome ya no lo exige para instalar y así nunca se muestran datos de una caché antigua. Los ficheros de `static/` se sirven antes de comprobar la sesión, porque el navegador pide el manifiesto sin *cookies*. Los PNG se generan a partir de `icon.svg` e `icon-maskable.svg` (la versión «maskable» deja el dibujo dentro de la zona segura, el 80 % central).
@@ -98,6 +99,8 @@ selection_review_item(review_id, security_id, list, position, price, currency)
 
 Los parámetros de la selección (máximos por *tier* y umbrales) van en `setting`.
 
+Importación de extractos (migración 12; [myinvestor.md](myinvestor.md)): `operation.external_ref` (referencia única del movimiento importado) y `security.isin` (único).
+
 Servidor de autorización del conector MCP (migración 10; §7):
 
 ```
@@ -122,6 +125,7 @@ oauth_token(hash, grant_id, kind, expires_at)                     -- kind: acces
 | 9 | `account.foreign_broker`: el broker extranjero no retiene en destino |
 | 10 | Tablas OAuth |
 | 11 | Devuelve a su día los precios de la hoja guardados con la fecha al revés (mes/día leído como día/mes) |
+| 12 | `operation.external_ref` y `security.isin`, para la importación de extractos |
 
 Puntos de diseño:
 
@@ -161,6 +165,8 @@ Módulos del motor (`src/lib/engine/`):
 | `dividends.ts`, `history.ts` | Cambios de dividendo; historial de cobros por mes, año y valor |
 | `goals.ts`, `selection.ts` | Objetivos anuales; selección mensual y series de precios |
 | `log-export.ts` | Registro con la disposición de la solapa `Log` y sus diferencias con la hoja |
+| `portfolio-export.ts` | Cuadro de cartera con la disposición de `Control cartera` y sus diferencias con la hoja |
+| `myinvestor.ts` | Operaciones propuestas a partir de lo descargado de MyInvestor ([myinvestor.md](myinvestor.md)) |
 
 ### 4.1 Efecto de cada tipo de operación
 
@@ -230,7 +236,7 @@ Al abrir el cuadro de cartera, la aplicación lee `actual` si la última lectura
 | `/dividendos` y `/dividendos/[id]` | Solapas «Cambios de dividendo», «Calendario previsto» e «Historial» (`?vista=`); el historial tiene las vistas Evolución, Mes, Valor y Tabla completa (`?ver=`). En la ficha, alta de un cambio | RF-16 a RF-18, RF-38, RF-40 |
 | `/seleccion` | Listas ordenables, revisión mensual, texto para copiar | RF-31 a RF-36 |
 | `/conciliacion` | Saldo real de cada cuenta frente al calculado, e historial de conciliaciones | RF-12 |
-| `/ajustes` | Cuentas (`/ajustes/cuentas`), valores (`/ajustes/valores` y su ficha), objetivos anuales (`/ajustes/objetivos`), conectores MCP autorizados (`/ajustes/conectores`), importación de los datos de la hoja que no son operaciones, exportación de validación, descarga de copia y restauración | RF-47, RF-49 |
+| `/ajustes` | Cuentas (`/ajustes/cuentas`), valores (`/ajustes/valores` y su ficha), objetivos anuales (`/ajustes/objetivos`), conectores MCP autorizados (`/ajustes/conectores`), importación desde MyInvestor (`/ajustes/myinvestor`, [myinvestor.md](myinvestor.md)), importación de los datos de la hoja que no son operaciones, exportación de validación, descarga de copia y restauración | RF-47, RF-49 |
 | `/valores` | *Pendiente (3.1)*: lista de valores en estudio y ficha de cada uno | RF-27 a RF-30 |
 | `/informes` | *Pendiente (fase 4)*: top 50 y su evolución, evolución de la inversión, crecimiento de dividendos | RF-37, RF-39, RF-40 |
 

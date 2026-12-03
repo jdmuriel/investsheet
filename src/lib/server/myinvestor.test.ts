@@ -1,0 +1,157 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { DatabaseSync } from 'node:sqlite';
+import type { MiSnapshot } from '../engine/myinvestor.ts';
+import { openDatabase } from './db.ts';
+import { importProposals, MyInvestorClient, proposals, suggestedFrom, type Fetch } from './myinvestor.ts';
+
+// Todos los datos de estas pruebas son inventados.
+let db: DatabaseSync;
+beforeEach(() => {
+	db = openDatabase(':memory:');
+	db.exec(`
+		INSERT INTO portfolio (id, name) VALUES (1, 'Prueba'), (2, 'Otra');
+		INSERT INTO account (id, portfolio_id, code, name, currency) VALUES (1, 1, 'MYINV', 'MyInvestor', 'EUR'), (2, 2, 'OTRA', 'Otra', 'EUR');
+		INSERT INTO security (id, ticker, currency) VALUES (1, 'ACME', 'EUR'), (2, 'WDG', 'USD');
+	`);
+});
+
+const snapshot: MiSnapshot = {
+	format: 'investsheet-myinvestor',
+	version: 1,
+	fetchedAt: '2026-06-30T10:00:00Z',
+	account: { id: 'A1', alias: 'Cuenta', iban: 'ES00', currency: 'EUR' },
+	from: '2026-01-01',
+	to: '2026-06-30',
+	flows: [
+		{ reference: 'F0', operationType: 'TRANSFERENCIA RECIBIDA', operationDate: '2026-03-01', concept: 'APORTACION', amount: 200 },
+		{ reference: 'F1', operationClass: 'RENDIMIENTOS DE VALORES', operationType: 'ABONO DE DIVIDENDO', operationDate: '2026-03-10', concept: 'ACME SA', amount: 8.1, operationRef: 'ACME SA @ 20 0001' },
+		{ reference: 'F2', operationType: 'OTRO', operationDate: '2026-03-11', concept: 'DESCONOCIDO', amount: 1 }
+	],
+	events: [
+		{
+			eventId: 'E1',
+			eventType: 'DE',
+			isin: 'ES0000000001',
+			ticker: 'ACME',
+			toolDescription: 'ACME SA',
+			operationDate: '2026-03-09',
+			detail: { eventType: 'DE', eventCurrency: 'EUR', taxSharesMarketExpenses: 0.5, taxSharesOriginWithholding: 0, taxSharesDestinationWithholding: 0.095 }
+		}
+	],
+	orders: [{ id: 'O1', operation: 'COMPRA', status: 'COMPLETE', toolName: 'ACME SA', ticker: 'ACME', currency: 'EUR', detail: { executionDate: '2026-03-02', executedShares: 20, priceCurrency: 9, grossAmountOperationCurrency: 180, netAmountCurrency: 182 } }]
+};
+
+describe('propuestas e importación', () => {
+	it('reconoce el valor por ticker, importa lo elegido una sola vez y recuerda el ISIN', () => {
+		const list = proposals(db, 1, snapshot);
+		expect(list.map((p) => [p.type, p.status])).toEqual([
+			['APORTACION', 'nueva'],
+			['COMPRA', 'revisar'],
+			['DIVIDENDOS', 'nueva'],
+			[null, 'incompleta']
+		]);
+		const result = importProposals(db, 1, 1, snapshot, list.map((p) => ({ key: p.key, type: p.type ? undefined : 'INTERESES' })));
+		expect(result).toEqual({ saved: 4, failed: [] });
+		const rows = db.prepare('SELECT type, source, external_ref, notes FROM operation ORDER BY date, seq').all();
+		expect(rows).toMatchObject([
+			{ type: 'APORTACION', source: 'myinvestor', external_ref: 'myinvestor:mov:F0' },
+			{ type: 'COMPRA', external_ref: 'myinvestor:orden:O1', notes: 'MyInvestor: ACME SA' },
+			{ type: 'DIVIDENDOS', external_ref: 'myinvestor:mov:F1' },
+			{ type: 'INTERESES', external_ref: 'myinvestor:mov:F2' }
+		]);
+		expect(db.prepare('SELECT isin FROM security WHERE id = 1').get()).toEqual({ isin: 'ES0000000001' });
+		const balance = db.prepare('SELECT sum(amount) AS s FROM cash_leg WHERE account_id = 1').get() as { s: number };
+		expect(balance.s).toBe(20000 - 18200 + 810 + 100);
+		// Una segunda vez no hay nada nuevo.
+		expect(proposals(db, 1, snapshot).every((p) => p.status === 'importada')).toBe(true);
+		expect(importProposals(db, 1, 1, snapshot, list.map((p) => ({ key: p.key, type: 'INTERESES' })))).toEqual({ saved: 0, failed: [] });
+		expect(suggestedFrom(db, 1)).toBe('2026-03-04');
+	});
+
+	it('no importa a una cuenta de otra cartera ni sin el tipo elegido', () => {
+		expect(importProposals(db, 1, 2, snapshot, [{ key: 'myinvestor:mov:F0' }]).failed[0].errors[0]).toMatch(/cartera/);
+		expect(importProposals(db, 1, 1, snapshot, [{ key: 'myinvestor:mov:F2' }]).failed[0].errors).toEqual(['Falta elegir el tipo.']);
+	});
+});
+
+describe('cliente', () => {
+	function fakeApi(routes: Record<string, (body: Record<string, string> | null, headers: Record<string, string>) => [number, unknown]>): { fetch: Fetch; calls: string[] } {
+		const calls: string[] = [];
+		const fetch = (async (url: string, init: RequestInit) => {
+			const path = url.replace('https://api.myinvestor.es', '');
+			calls.push(`${init.method} ${path}`);
+			const route = Object.keys(routes).find((r) => `${init.method} ${path}`.startsWith(r));
+			if (!route) return new Response('{}', { status: 404 });
+			const [status, body] = routes[route](init.body ? JSON.parse(String(init.body)) : null, init.headers as Record<string, string>);
+			return new Response(JSON.stringify(body), { status });
+		}) as unknown as Fetch;
+		return { fetch, calls };
+	}
+	const token = (status = 200) => [status, { payload: { data: { accessToken: 'T', refreshToken: 'R', refreshExpiresIn: 60 } } }] as [number, unknown];
+
+	it('entra con el código de la primera respuesta', async () => {
+		const api = fakeApi({
+			'POST /login/api/v2/auth/token': (body) => (body?.code === '123456' ? token() : body?.code ? [400, {}] : [202, { payload: { data: { otpId: 'OTP', signatureRequestId: 'SIG' } } }])
+		});
+		const client = new MyInvestorClient(api.fetch);
+		const first = await client.login('usuario', 'clave');
+		expect(first).toEqual({ status: 'code', processId: 'OTP|SIG' });
+		expect(await client.confirm('usuario', 'clave', 'OTP|SIG', '000000')).toEqual({ status: 'error', message: expect.stringMatching(/incorrect/) });
+		expect(await client.confirm('usuario', 'clave', 'OTP|SIG', '123456')).toEqual({ status: 'ok' });
+		expect(client.loggedIn).toBe(true);
+	});
+
+	it('pide el SMS si la firma lo exige y valida el código antes de volver a pedir el acceso', async () => {
+		const sig = '11111111-2222-3333-4444-555555555555';
+		let validated = false;
+		const api = fakeApi({
+			'POST /login/api/v2/auth/token': () => (validated ? token() : [202, { payload: { data: { signatureRequestId: sig, pendingSignatureMethods: [['OTP_SMS']] } } }]),
+			[`POST /signature/api/v3/public/signature/${sig}?method=OTP_SMS`]: () => [200, { payload: { data: { signatureId: 'S1' } } }],
+			[`POST /signature/api/v3/public/signature/${sig}/validate/S1`]: (body) => {
+				validated = body?.code === '654321';
+				return [200, { payload: { data: { status: validated ? 'COMPLETE' : 'PENDING' } } }];
+			}
+		});
+		const client = new MyInvestorClient(api.fetch);
+		const first = await client.login('usuario', 'clave');
+		expect(first).toEqual({ status: 'code', processId: `${sig}|S1` });
+		expect(await client.confirm('usuario', 'clave', `${sig}|S1`, '654321')).toEqual({ status: 'ok' });
+	});
+
+	it('el captcha se explica', async () => {
+		const api = fakeApi({ 'POST /login/api/v2/auth/token': () => [403, { status: { code: 'SECURITY_001', message: 'captcha' } }] });
+		const result = await new MyInvestorClient(api.fetch).login('usuario', 'clave');
+		expect(result).toMatchObject({ status: 'error', message: expect.stringMatching(/captcha/) });
+	});
+
+	it('descarga movimientos por tramos, eventos del periodo y órdenes ejecutadas con su detalle', async () => {
+		const api = fakeApi({
+			'GET /cperf-server/api/v2/cash-accounts/C1/flows': () => [200, { payload: { data: { flowList: [{ reference: 'F', operationDate: '2026-02-01', amount: 1 }] } } }],
+			'GET /broker/v2/financial-events?': () => [200, { payload: { data: [{ eventId: 'E1', eventType: 'DE', operationDate: '2026-02-01' }, { eventId: 'E0', eventType: 'DE', operationDate: '2020-01-01' }] } }],
+			'GET /broker/v2/financial-events/E1': () => [200, { payload: { data: { eventCurrency: 'EUR' } } }],
+			'GET /broker/v2/stock-orders?': () => [200, { payload: { data: [{ id: 'O1', status: 'COMPLETE' }, { id: 'O2', status: 'CANCEL' }] } }],
+			'GET /broker/v2/stock-orders/O1': () => [200, { payload: { data: { executedShares: 1 } } }]
+		});
+		const client = new MyInvestorClient(api.fetch);
+		const result = await client.snapshot({ id: 'C1', uuid: '', alias: 'Cuenta', iban: 'ES00', currency: 'EUR', securitiesAccountId: 'V1' }, '2026-01-01', '2026-06-30');
+		expect(result.ok).toBe(true);
+		if (!result.ok) return;
+		expect(api.calls.filter((c) => c.includes('/flows'))).toEqual([
+			'GET /cperf-server/api/v2/cash-accounts/C1/flows?dateFrom=20260501&dateTo=20260630',
+			'GET /cperf-server/api/v2/cash-accounts/C1/flows?dateFrom=20260301&dateTo=20260430',
+			'GET /cperf-server/api/v2/cash-accounts/C1/flows?dateFrom=20260101&dateTo=20260228'
+		]);
+		expect(result.snapshot.flows).toHaveLength(1);
+		expect(result.snapshot.events.map((e) => [e.eventId, e.detail])).toEqual([['E1', { eventCurrency: 'EUR' }]]);
+		expect(result.snapshot.orders.map((o) => [o.id, o.detail ?? null])).toEqual([
+			['O1', { executedShares: 1 }],
+			['O2', null]
+		]);
+	});
+
+	it('si MyInvestor pide firmar los movimientos antiguos, devuelve la solicitud', async () => {
+		const api = fakeApi({ 'GET /cperf-server/api/v2/cash-accounts/C1/flows': () => [200, { payload: { data: { signatureRequestId: 'R1', pendingSignatureMethods: ['INAPP'] } } }] });
+		const result = await new MyInvestorClient(api.fetch).flows({ id: 'C1', uuid: '', alias: '', iban: '', currency: 'EUR', securitiesAccountId: null }, '2026-01-01', '2026-02-28');
+		expect(result).toEqual({ ok: false, signatureRequestId: 'R1', methods: ['INAPP'] });
+	});
+});

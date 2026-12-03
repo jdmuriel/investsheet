@@ -344,5 +344,16 @@ UPDATE price SET date = (SELECT m.fixed FROM misdated m WHERE m.security_id = pr
 WHERE EXISTS (SELECT 1 FROM misdated m WHERE m.security_id = price.security_id AND m.date = price.date);
 DROP TABLE misdated;
 `
+	},
+	{
+		version: 12,
+		sql: `
+-- Importación de extractos (MyInvestor, 4.7): referencia del movimiento de origen, para no importarlo dos
+-- veces, e ISIN de cada valor, para reconocerlo en los extractos.
+ALTER TABLE operation ADD COLUMN external_ref TEXT;
+CREATE UNIQUE INDEX operation_external_ref ON operation(external_ref) WHERE external_ref IS NOT NULL;
+ALTER TABLE security ADD COLUMN isin TEXT;
+CREATE UNIQUE INDEX security_isin ON security(isin) WHERE isin IS NOT NULL;
+`
 	}
 ];

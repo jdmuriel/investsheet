@@ -6,7 +6,7 @@ Documentos de referencia: [especificación](especificacion.md) (qué hay que hac
 
 Dificultad orientativa de cada tarea, para elegir modelo: 🟢 mecánica y acotada · 🟡 normal · 🔴 delicada (cálculo financiero, seguridad o migración de datos).
 
-## Estado actual (22 de noviembre de 2026)
+## Estado actual (3 de diciembre de 2026)
 
 - **En producción**: <https://invest.jdmuriel.com>, con inicio de sesión de Google y los datos históricos cargados (3 carteras, 2.918 operaciones). Todo lo hecho está fusionado en `main` y desplegado; el esquema va por la migración 11. Node 26 (LTS) en la imagen y en la acción de despliegue.
 - **Servidor MCP con OAuth** en `/mcp` (1.19), desplegado el 26/11: falta que el propietario añada el conector en Claude.
@@ -15,6 +15,8 @@ Dificultad orientativa de cada tarea, para elegir modelo: 🟢 mecánica y acota
 - **Funciona (fase 3)**: selección mensual en `/seleccion` (3.2), ya cargada con la solapa `Selección` y sus 34 revisiones, con la variación coloreada y la evolución del precio de cada valor dibujada. El 22/11 el propietario empezó a usarla y pidió una tanda de mejoras, ya hechas y desplegadas (ver 3.2): manejo con teclado, compras en los gráficos, tabla de variaciones, ficha del valor en ventana emergente sin perder el orden, invertido en miles.
 - **Migración**: revisadas las erratas de la hoja y corregidas en la aplicación y en la hoja (H2, H11, H13, H14). El resumen está al principio de [incidencias-migracion.md](incidencias-migracion.md).
 - **No existe todavía**: copias automáticas externas (1.11), pruebas de extremo a extremo (1.16), exportación de validación de `Control cartera` (2.7), valores en estudio (3.1), e informes (fase 4).
+- **Precios** (2026-12-03): corregida la lectura de la fecha de la hoja de precios, que es estadounidense (mes/día/año); desplegado con la migración 11 y comprobado por el propietario. La columna D de la hoja ya sale en `aaaa-mm-dd`.
+- **MyInvestor**: anotada la importación contra la API de su aplicación (4.7), con finanze como referencia; las exportaciones no traen las retenciones.
 - **Mejoras tras el primer uso** (2026-11-21): hecha toda la lista M1.x y M2.x (más abajo), fusionada y desplegada, y corregidos los cambios de dividendo con fecha anterior al calendario importado.
 - **Pendiente del propietario**: pegar en `/precios` la dirección de edición de la hoja de precios (para el botón «Abrir hoja de precios»); dejar bien el dividendo de `O` (en su ficha, borrar la versión suelta del calendario del 11/11/2026 y volver a meter el cambio a 0,274 desde el 11/11; el calendario importado tenía 0,27 aunque los cambios anotados llegaban a 0,2715); añadir a la hoja de precios `BMY`, `GOOGL` y los 9 candidatos dados de alta desde `Selección` (AD, DGE, ENX, ASML, META, AMZN, BNTX, NOVO-B, LDA); instalar la aplicación en el móvil y el Chromebook.
 - **Siguiente paso propuesto**: seguir con lo que pida el propietario mientras hace la revisión de este mes en `/seleccion` (probable: más retoques de esa pantalla); después, la copia externa automática (1.11), que es lo que más riesgo quita, y el periodo en paralelo de un mes contra `Log` (1.17). La 2.7 pierde urgencia: la comparación valor a valor ya está hecha.
@@ -27,7 +29,7 @@ Dificultad orientativa de cada tarea, para elegir modelo: 🟢 mecánica y acota
 3. Los datos reales **no están en el repositorio**. Para trabajar con ellos hay que pedir al propietario una copia descargada desde Ajustes → «Descargar una copia» y dejarla en `data/invest.db`, y una copia de la hoja en `legacy/Inversión.xlsx` (las dos carpetas están en `.gitignore`; un contenedor nuevo empieza sin ellas).
 4. Sin datos reales se puede desarrollar igual: las pruebas usan datos inventados.
 5. Antes de dar por nueva una diferencia con la hoja, mirar [incidencias-migracion.md](incidencias-migracion.md); si lo es, anotarla allí.
-6. Desde el entorno de desarrollo en la nube no se ha comprobado el acceso al servidor del BCE ni a la hoja de precios publicada: sus lecturas se prueban con ficheros de ejemplo.
+6. Desde el entorno de desarrollo en la nube no se ha comprobado el acceso al servidor del BCE ni a la hoja de precios publicada: sus lecturas se prueban con ficheros de ejemplo. Para ver lo que trae la hoja de precios, se descarga con el conector de Drive (hoja «investsheet — precios», `download_file_content` con `exportMimeType` `text/csv`) y se pasa por `parsePriceCsv`; solo contiene tickers y precios públicos.
 7. **Datos de la selección en local**: la copia de `data/invest.db` del 19 de noviembre es anterior a la carga de `Selección`. Para ver la pantalla con datos sin tocarla, copiarla al *scratchpad*, aplicarle `applyExtras(db, await readExtras('legacy/Inversión.xlsx'), fecha)` de `src/lib/server/legacy-extras.ts` y arrancar `npm run dev` con `DATA_DIR` apuntando a esa copia.
 8. **API de producción desde la sesión**: el token está guardado como secreto de red del entorno de Claude Code para `invest.jdmuriel.com`; basta con `curl https://invest.jdmuriel.com/api/v1/...` sin cabecera de autorización (la pone el proxy). Uso en [api.md](api.md). Así se han hecho las correcciones de datos en producción (`keepEffects`, `PATCH` de valores y de cambios de dividendo).
 9. **Desplegar**: con el visto bueno del propietario, fusionar en `main`, mirar si el *push* ha lanzado la acción `desplegar.yml` (desde la sesión unas veces la lanza y otras no); si no, lanzarla a mano (`workflow_dispatch`), y comprobar que responde la versión nueva.
@@ -209,7 +211,8 @@ Tareas que el propietario ha decidido dejar para mucho más adelante; no se abor
   - El cuadro usa el **coste reducido** para precio medio, P/G y YOC, como la hoja; el «% recuperado» va sobre el coste de compra.
   - «Capital aportado» es aportaciones menos retiradas según el registro; el resultado total es valor de mercado + liquidez − capital aportado.
   - Con los datos de la hoja de noviembre de 2026 el cuadro da el mismo valor de mercado, liquidez, PADI bruto y neto y tipo de retención que `Control cartera`.
-  - **Peniques**: precios y dividendos de Londres llegan en `GBX`; se convierten a libras al leerlos (hoja antigua y hoja de precios) y dentro todo va en `GBP`.
+  - **Hoja de precios**: tiene configuración regional estadounidense (fórmulas con coma, fechas mes/día/año). La columna D va con formato `aaaa-mm-dd`; si se pierde, el lector acepta las barras en los dos órdenes y toma la lectura más reciente que no sea futura. `BIPC` tiene la cotización parada desde el 20/11/2026 (probable cambio de ticker); no está en cartera.
+- **Peniques**: precios y dividendos de Londres llegan en `GBX`; se convierten a libras al leerlos (hoja antigua y hoja de precios) y dentro todo va en `GBP`.
   - Un **precio a mano** no lo pisa la hoja de precios ese mismo día; al día siguiente vuelve a mandar la hoja.
   - La importación de datos de la hoja **nunca pisa**: solo añade precio o cambio a quien no tenga uno de esa fecha o posterior, calendario al valor que no tiene ninguno, cambios de dividendo si no hay ninguno anotado y objetivos a la cartera que no los tiene ese año.
   - El calendario importado entra en vigor en la fecha de los precios de la hoja: el PADI de fechas anteriores no se puede reconstruir, solo los cambios.
@@ -273,7 +276,7 @@ Tareas que el propietario ha decidido dejar para mucho más adelante; no se abor
 | 2026-11-27 | Cartera: la tarjeta de capital muestra en grande lo aportado y debajo lo que incluye la reinversión; tarjeta nueva con el cambio $/€ y debajo el resto de monedas (BCE). Ajustes enlaza con Precios, y Precios guarda la dirección de edición de la hoja (`prices_sheet_url`) para el botón «Abrir hoja de precios». |
 | 2026-11-30 | `diseno.md` puesto al día con el código: capas, módulos del motor, migraciones 2 a 10 y tablas OAuth, rutas reales, gráficos SVG propios, precios y cambios a demanda, secretos y despliegue; lo que falta va marcado como pendiente con su tarea. El plan de la fase 1 se sustituye por un enlace a este fichero. |
 | 2026-12-03 | Tarea 4.7 anotada: importación desde MyInvestor contra su API. Corregida la fecha de los precios: la hoja de precios es estadounidense (mes/día/año) y se leía como día/mes/año, de modo que desde el 1 de diciembre los precios nuevos se guardaban en enero, febrero y marzo y el último precio se quedaba en el 1/12. El lector elige el orden con sentido (la lectura más reciente que no sea futura) y la migración 11 devuelve a su día los precios ya guardados. |
-| 2026-12-03 | El propietario da a la columna D de la hoja de precios el formato `aaaa-mm-dd`; `hoja-precios.md` lo pide así. La lectura con barras se conserva por si se pierde el formato. |
+| 2026-12-03 | El propietario da a la columna D de la hoja de precios el formato `aaaa-mm-dd`; `hoja-precios.md` lo pide así. La lectura con barras se conserva por si se pierde el formato. Fusionado en `main` y desplegado (migración 11); el propietario comprueba que el cuadro y la selección ya muestran los precios del día. |
 
 ## Ideas para más adelante
 

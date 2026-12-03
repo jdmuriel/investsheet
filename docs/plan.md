@@ -171,7 +171,8 @@ Tareas que el propietario ha decidido dejar para mucho más adelante; no se abor
 - [x] ~~Poner al día las solapas de las carteras secundarias.~~ **Decidido**: las secundarias se llevan ya solo en la aplicación; el periodo en paralelo se valida solo contra `Log`.
 - [ ] Añadir `BMY` y `GOOGL` a la hoja de precios (H15).
 - [ ] Primera importación real desde MyInvestor (4.7), tras desplegar: si algo no cuadra, descargar lo bajado como JSON para revisarlo en la sesión.
-- [ ] Cambiar en la hoja la celda C4 de `SAN` por la fórmula `=C8/C3` (H16) y decidir el calendario de `SHELL` en dólares (P11).
+- [x] Cambiar en la hoja la celda C4 de `SAN` por la fórmula `=C8/C3` (H16). Hecho el 2026-12-03.
+- [ ] Poner en la aplicación el calendario de `SHELL` en dólares, con el precio en peniques (P11): el calendario lleva su propia moneda.
 - [x] Corregir en la hoja la fecha de las dos filas de marzo de 2021 (H2) y la celda del ticker de las filas de la incidencia H13 ([incidencias-migracion.md](incidencias-migracion.md)); en la aplicación las corrige la sesión por la API.
 
 ## Decisiones y hallazgos que conviene recordar

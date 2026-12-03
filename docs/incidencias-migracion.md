@@ -57,7 +57,7 @@ La aplicación las ha absorbido o las señala; algunas conviene corregirlas tamb
 | H14 | Siete dividendos de la principal con la moneda mal anotada: seis de `AV`, `BATS` y `RIO` en dólares, que se cobran en libras (el cambio aplicado era el de la libra, así que los euros están bien), y uno de `MAP` en dólares con cambio 1. Los de `RDSB` en libras y `RDSA` en euros son correctos: así pagaba Shell cada clase. | Corregida en la aplicación la moneda de las siete, sin tocar importes ni cambio (`keepEffects` con `currency`). | corregida en la aplicación |
 | H15 | `BMY` y `GOOGL`, que solo están en las carteras secundarias, no tenían columna en `Control cartera`: sin moneda, retenciones, precio ni calendario. | Puestos moneda (`USD`) y retenciones (como los demás valores de EE. UU.) por la API. Falta añadirlos a la hoja de precios y, si se quiere, su calendario de dividendos. | pendiente (P9) |
 
-| H16 | La celda C4 de `Control cartera` (precio de compra promedio de `SAN`) es un número tecleado, no la fórmula `=C8/C3` del resto de la fila. | Sale en la exportación de validación como diferencia de `SAN`. Basta con copiar la fórmula de la celda de al lado. | pendiente (propietario, en la hoja) |
+| H16 | La celda C4 de `Control cartera` (precio de compra promedio de `SAN`) es un número tecleado, no la fórmula `=C8/C3` del resto de la fila. | Sale en la exportación de validación como diferencia de `SAN`. Basta con copiar la fórmula de la celda de al lado. | corregida en la hoja (2026-12-03) |
 
 ## 3. Fallos de importación encontrados
 
@@ -89,7 +89,7 @@ La aplicación las ha absorbido o las señala; algunas conviene corregirlas tamb
 | P8 | ~~Corregir en la hoja las filas de H13 (y H2, H11, H14).~~ | Hecho |
 | P10 | ~~Qué cuenta como «Cobrado» (C6).~~ Decidido: dividendos, devoluciones de prima y ventas de derechos. | Hecho |
 | P9 | Añadir `BMY` y `GOOGL` a la hoja de precios (H15) y, si se quiere, darles calendario de dividendos. | Propietario |
-| P11 | Poner en la aplicación el calendario de `SHELL` en dólares (0,3906 USD por trimestre), como en la hoja (C13), y corregir C4 de `Control cartera` (H16). | Propietario |
+| P11 | Poner en la aplicación el calendario de `SHELL` en dólares (0,3906 USD por trimestre), como en la hoja (C13). En la hoja la columna tiene una sola moneda (GBX, la del precio) y el dividendo en dólares se convierte en la fórmula; en la aplicación el calendario lleva su propia moneda, distinta de la del precio: en Dividendos → `SHELL`, moneda USD y el importe en los meses de pago, sin marcar «cambio de dividendo» y con la fecha de la versión vigente para sustituirla. La corrección de C4 (H16) ya está hecha en la hoja. | Propietario |
 
 ## Lo que sí coincide
 

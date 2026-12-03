@@ -273,6 +273,7 @@ Tareas que el propietario ha decidido dejar para mucho más adelante; no se abor
 | 2026-11-27 | Cartera: la tarjeta de capital muestra en grande lo aportado y debajo lo que incluye la reinversión; tarjeta nueva con el cambio $/€ y debajo el resto de monedas (BCE). Ajustes enlaza con Precios, y Precios guarda la dirección de edición de la hoja (`prices_sheet_url`) para el botón «Abrir hoja de precios». |
 | 2026-11-30 | `diseno.md` puesto al día con el código: capas, módulos del motor, migraciones 2 a 10 y tablas OAuth, rutas reales, gráficos SVG propios, precios y cambios a demanda, secretos y despliegue; lo que falta va marcado como pendiente con su tarea. El plan de la fase 1 se sustituye por un enlace a este fichero. |
 | 2026-12-03 | Tarea 4.7 anotada: importación desde MyInvestor contra su API. Corregida la fecha de los precios: la hoja de precios es estadounidense (mes/día/año) y se leía como día/mes/año, de modo que desde el 1 de diciembre los precios nuevos se guardaban en enero, febrero y marzo y el último precio se quedaba en el 1/12. El lector elige el orden con sentido (la lectura más reciente que no sea futura) y la migración 11 devuelve a su día los precios ya guardados. |
+| 2026-12-03 | El propietario da a la columna D de la hoja de precios el formato `aaaa-mm-dd`; `hoja-precios.md` lo pide así. La lectura con barras se conserva por si se pierde el formato. |
 
 ## Ideas para más adelante
 

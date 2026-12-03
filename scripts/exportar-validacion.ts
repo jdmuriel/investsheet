@@ -3,7 +3,7 @@
  *
  *   node scripts/exportar-validacion.ts data/invest.db salida.xlsx [legacy/Inversión.xlsx] [desde AAAA-MM-DD]
  *
- * Con la hoja antigua como tercer argumento añade la solapa de diferencias. El libro generado
+ * Con la hoja antigua como tercer argumento añade las solapas de diferencias (`Log` y `Control cartera`). El libro generado
  * contiene datos reales: no se versiona.
  */
 import { existsSync, writeFileSync } from 'node:fs';
@@ -23,5 +23,6 @@ db.close();
 writeFileSync(outPath, data);
 for (const m of result.models) console.log(`${m.layout.sheet}: ${m.rows.length} filas`);
 for (const c of result.comparisons) console.log(`${c.sheet}: ${c.differences.length} diferencias (${c.checkpoints} cierres de día comparados, ${c.skippedDates} fechas sin comparar acumulados)`);
+for (const p of result.portfolios) if (p.differences) console.log(`${p.sheet}: ${p.differences.length} diferencias, ${p.differences.filter((d) => !d.known).length} sin incidencia conocida`);
 for (const n of result.notes) console.log(n);
 console.log(`Libro: ${outPath}`);

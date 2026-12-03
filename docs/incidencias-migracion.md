@@ -10,7 +10,8 @@ Sin importes: el repositorio es público. El detalle con cifras está en los fic
 - **Revisión de erratas de la hoja**: hecha. Corregidas en la aplicación las operaciones con el valor equivocado (H13), las monedas mal anotadas (H11 y H14) y dos fechas con el mes equivocado (H2). Están borrados los valores que eran erratas, y los demás tienen nombre y marca de activo o inactivo. Todas las correcciones conservan los importes importados.
 - **Validación**: se valida solo la cartera principal contra `Log`. Las secundarias se llevan ya solo en la aplicación (H10).
 - **Cuadro de cartera frente a `Control cartera`** (hoja del 19 de noviembre): coinciden el nº de acciones de todos los valores y el dividendo previsto. La diferencia de capital aportado es exactamente la apertura de 2014 (C5); las de coste son traspasos (C9); las de lo cobrado, criterio de la hoja y erratas de la copia a mano (C6).
-- **Queda**: la exportación de validación de `Control cartera` (P7) y el periodo en paralelo de un mes.
+- **Exportación de validación de `Control cartera`** (2026-12-03): con la hoja de noviembre, valor a valor y celda a celda, solo salen incidencias conocidas (C5, C6, C9 a C13, H16).
+- **Queda**: el periodo en paralelo de un mes.
 
 Estado de cada entrada: **esperada** (la aplicación calcula distinto a propósito) · **corregida** (era un fallo, ya resuelto) · **pendiente** (falta una decisión o una acción, normalmente del propietario).
 
@@ -29,6 +30,8 @@ Son consecuencia de decisiones tomadas con el propietario. No hay que corregirla
 | C7 | Fracción de año transcurrida de los objetivos | Listado de movimientos frente a la cabecera de `Log` | La aplicación la mide por días; la hoja, por meses completos. |
 | C9 | Coste de `CVS`, `DIS`, `ENG`, `MMM`, `PFE`, `SPG`, `UNA` y `SHELL` | Cuadro de cartera frente a `Control cartera` | Son los traspasos de C2. En `SHELL` es la venta de `RDSA` en Londres y su recompra en Ámsterdam de 2020: la aplicación conserva el coste original y la hoja lo rebajó con la pérdida de la venta. El nº de acciones coincide en todos los valores. Revisado el 2026-11-19. |
 | C10 | «Por reinvertir» (cobrado desde la última compra) | Cuadro de cartera frente a la fila «Importe bruto cobrado desde última compra» | Difiere en muchos valores: la hoja lo lleva a mano y el criterio está sin definir (RF-22 en el plan). |
+| C12 | YOC neto total del cuadro de cartera | Celda B23 de `Control cartera` | La hoja divide el dividendo neto previsto entre el coste (B7) en el total y entre el coste reducido en cada valor; la aplicación usa en los dos el coste reducido. Visto con la exportación de validación el 2026-12-03. |
+| C13 | Dividendo previsto de `SHELL` (calendario, mensual, DPA, bruto, neto, RPD y peso) | Columna de `SHELL` en `Control cartera` | En la hoja cada pago es 0,3906 USD convertido con el cambio del momento (`GOOGLEFINANCE`); la aplicación importó el calendario en euros con el cambio del día de la importación. Se arreglaría poniendo en la aplicación el calendario de `SHELL` en dólares (P11). Visto el 2026-12-03. |
 | C11 | Dividendos cobrados por mes (solapa Dividendos → Historial) | Columna BL de `Control cartera` (filas 64 en adelante) frente a los totales mensuales del historial | Comparado con la hoja del 2026-11-26: coinciden 114 de 140 meses. La aplicación suma también las ventas de derechos (decisión del propietario), que la hoja no sumaba: explica 2014 y 2015. Las demás diferencias son cifras tecleadas a mano en la hoja: un cobro anotado en otro mes (mayo y julio de 2014) y ajustes sueltos de pocos euros. Las devoluciones de prima cuentan en las dos. |
 | C8 | Reinicio de las ganancias del año | `Log`, filas del 31 de diciembre y el 1 de enero | La hoja las reinicia en filas elegidas a mano; la aplicación, siempre el 1 de enero. La comparación admite las dos cosas en esas fechas. |
 
@@ -53,6 +56,8 @@ La aplicación las ha absorbido o las señala; algunas conviene corregirlas tamb
 | H13 | Unas 40 filas de `Log`, casi todas dividendos, con el ticker de otro valor o mal tecleado (`REE`, `HCP`, `3M`, `GOOG`, `GBP`, `BME;ELE`, `LON.AV`, o el ticker de la fila de al lado). En los dividendos la hoja no usa esa celda; la aplicación sí, para atribuir el dividendo a un valor. También dos compras (`JNJ` por `BATS`, `AMS` por `PM`) cuyas acciones sí entraron en la columna buena. | Atribuye mal los dividendos cobrados por valor (parte de C6) y deja valores fantasma en el mantenimiento. Al editar una de esas compras, el formulario regeneraría la posición en el valor equivocado. Corregidas en la aplicación el 2026-11-19 (41 operaciones, por la API con `keepEffects`, sin tocar importes) y borrados los valores `3M`, `BME;ELE`, `GBP`, `GOOG`, `LON.AV`, `REE` y `HCP`. Después, seis dividendos más entre clases hermanas (`BEP`/`BEPC`, `BIP`/`BIPC`, `RDSA`/`RDSB`), con el ticker que dio el propietario; él los ha corregido también en la hoja, igual que las 41 primeras. | corregida |
 | H14 | Siete dividendos de la principal con la moneda mal anotada: seis de `AV`, `BATS` y `RIO` en dólares, que se cobran en libras (el cambio aplicado era el de la libra, así que los euros están bien), y uno de `MAP` en dólares con cambio 1. Los de `RDSB` en libras y `RDSA` en euros son correctos: así pagaba Shell cada clase. | Corregida en la aplicación la moneda de las siete, sin tocar importes ni cambio (`keepEffects` con `currency`). | corregida en la aplicación |
 | H15 | `BMY` y `GOOGL`, que solo están en las carteras secundarias, no tenían columna en `Control cartera`: sin moneda, retenciones, precio ni calendario. | Puestos moneda (`USD`) y retenciones (como los demás valores de EE. UU.) por la API. Falta añadirlos a la hoja de precios y, si se quiere, su calendario de dividendos. | pendiente (P9) |
+
+| H16 | La celda C4 de `Control cartera` (precio de compra promedio de `SAN`) es un número tecleado, no la fórmula `=C8/C3` del resto de la fila. | Sale en la exportación de validación como diferencia de `SAN`. Basta con copiar la fórmula de la celda de al lado. | pendiente (propietario, en la hoja) |
 
 ## 3. Fallos de importación encontrados
 
@@ -80,10 +85,11 @@ La aplicación las ha absorbido o las señala; algunas conviene corregirlas tamb
 | P4 | ~~Capital invertido de las secundarias (C4).~~ Decidido: como la principal. | — |
 | P5 | ~~Poner al día las solapas de las secundarias (H10).~~ Decidido: se llevan solo en la aplicación y no se validan. | — |
 | P6 | ~~Comprobar la diferencia de capital aportado (C5) y revisar valor a valor el cuadro de cartera (C6, C9, C10).~~ Hecho con la hoja del 2026-11-19. | Hecho |
-| P7 | Exportación de validación con el formato de `Control cartera` (tarea 2.7): hoy el cuadro solo se ha comparado en sus totales. | Sesión de trabajo |
+| P7 | ~~Exportación de validación con el formato de `Control cartera` (tarea 2.7).~~ Hecha el 2026-12-03: con la hoja de noviembre, todas las diferencias son de incidencias conocidas (C5, C6, C9 a C13, H16), salvo los totales del dividendo previsto, que siguen a C13. | Hecho |
 | P8 | ~~Corregir en la hoja las filas de H13 (y H2, H11, H14).~~ | Hecho |
 | P10 | ~~Qué cuenta como «Cobrado» (C6).~~ Decidido: dividendos, devoluciones de prima y ventas de derechos. | Hecho |
 | P9 | Añadir `BMY` y `GOOGL` a la hoja de precios (H15) y, si se quiere, darles calendario de dividendos. | Propietario |
+| P11 | Poner en la aplicación el calendario de `SHELL` en dólares (0,3906 USD por trimestre), como en la hoja (C13), y corregir C4 de `Control cartera` (H16). | Propietario |
 
 ## Lo que sí coincide
 

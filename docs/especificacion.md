@@ -263,6 +263,6 @@ Situación de cada requisito a 16 de noviembre de 2026. Los requisitos no cambia
 | RF-45 | Tipos de cambio del BCE | Hecho; sin probar contra el servidor real |
 | RF-47 | Exportación completa y copia automática | Parcial: descarga y restauración manual. Falta la copia externa automática y la exportación en formato abierto |
 | RF-48 | Importación de todo el histórico | Hecho: operaciones, objetivos, precios, calendario y cambios de dividendo. Faltan las solapas de las fases 3 y 4 |
-| RF-49 | Exportación de validación | Hecha la de `Log`; falta la de `Control cartera` |
+| RF-49 | Exportación de validación | Hechas la de `Log` y la de `Control cartera`, con sus solapas de diferencias |
 
 Por fases (§10): la **fase 1** está completa salvo el alta por lotes (aplazada), la copia externa y el periodo en paralelo; la **fase 2**, salvo la exportación de validación de `Control cartera`; las **fases 3 y 4**, sin empezar.

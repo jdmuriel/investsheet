@@ -1,6 +1,7 @@
 /**
  * Exportación de validación (RF-49): libro de cálculo con el registro de cada cartera en la disposición
- * de la solapa `Log` de la hoja antigua y, si se da una copia de la hoja como referencia, una solapa de diferencias.
+ * de la solapa `Log` de la hoja antigua y su cuadro de cartera en la de `Control cartera` y, si se da una
+ * copia de la hoja como referencia, solapas con las diferencias.
  */
 import ExcelJS from 'exceljs';
 import type { DatabaseSync } from 'node:sqlite';
@@ -10,7 +11,17 @@ import {
 	FIRST_ROW, HEADER_ROW, buildLog, colIndex, defaultBlocks, defaultYears, diffLog, fixedColumns, yearsFromReference,
 	type LogComparison, type LogLayout, type LogModel, type SheetRows
 } from '../engine/log-export.ts';
+import { run } from '../engine/engine.ts';
+import { portfolioView } from '../engine/portfolio.ts';
+import {
+	CC, FIRST_COL, TOTAL_COL, buildControlCartera, diffControlCartera, historyMonths, layoutProblems, referenceQuotes, rowUnit,
+	type CcColumn, type CcDifference, type CcModel
+} from '../engine/portfolio-export.ts';
+import { currentSchedules } from './dividends.ts';
+import { loadHistory } from './history.ts';
 import { readSheets } from './legacy-sheet.ts';
+import { latestFx, latestQuotes, type StoredQuote } from './market.ts';
+import { listSecurityInfo } from './portfolio.ts';
 import { listAccounts, listPortfolios, listSecurities, loadOperations } from './store.ts';
 
 /** Valores de los bloques del registro principal, en el orden de sus columnas en la hoja. */
@@ -37,9 +48,17 @@ export interface ValidationOptions {
 	today: string;
 }
 
+/** Cuadro de cartera de una cartera con la disposición de `Control cartera`, y sus diferencias si hay referencia. */
+export interface PortfolioSheet {
+	sheet: string;
+	model: CcModel;
+	differences: CcDifference[] | null;
+}
+
 export interface ValidationResult {
 	models: LogModel[];
 	comparisons: LogComparison[];
+	portfolios: PortfolioSheet[];
 	notes: string[];
 }
 
@@ -91,17 +110,92 @@ function layoutFor(db: DatabaseSync, portfolio: { id: number; name: string }, in
 	return { sheet, main, accounts: placed.filter((a) => a.col > 0), tickers, ...blocks, years: years.length ? years : defaultYears(main, Number(options.today.slice(0, 4)), firstYear) };
 }
 
+const CONTROL = 'Control cartera';
+
+/**
+ * Cuadro de cartera con la disposición de `Control cartera`. Con la hoja como referencia, las columnas son las suyas
+ * y se calcula con sus precios y cambios, para que las diferencias sean de cálculo o de datos y no de la hora del precio.
+ */
+function buildPortfolioSheet(db: DatabaseSync, portfolio: { id: number; name: string }, main: boolean, options: ValidationOptions, notes: string[]): PortfolioSheet {
+	const sheet = main ? CONTROL : `Control ${portfolio.name}`.slice(0, 31);
+	const { state } = run(loadOperations(portfolio.id, db));
+	const securities = listSecurities(db);
+	let reference = main ? options.reference?.get(CONTROL) : undefined;
+	if (reference) {
+		const problems = layoutProblems(reference);
+		if (problems.length) {
+			notes.push(`La solapa «${CONTROL}» no tiene la disposición conocida (${problems.join('; ')}): no se compara.`);
+			reference = undefined;
+		}
+	} else if (main && options.reference) notes.push(`La hoja de referencia no tiene la solapa «${CONTROL}»: el cuadro de cartera no se compara.`);
+
+	let columns: CcColumn[];
+	if (reference) {
+		const ids = new Map(securities.map((s) => [s.ticker, s.id]));
+		columns = [];
+		for (let c = FIRST_COL; ; c++) {
+			const label = text(reference[CC.ticker]?.[c]);
+			if (!label) break;
+			columns.push({ label, securityId: ids.get(baseTicker(label)) ?? null });
+		}
+		const unknown = columns.filter((c) => c.securityId == null).map((c) => c.label);
+		if (unknown.length) notes.push(`Columnas de «${CONTROL}» sin valor en la aplicación: ${unknown.join(', ')}.`);
+	} else {
+		// Sin hoja: los valores que han pasado por la cartera, en el orden del cuadro.
+		const order = (db.prepare('SELECT security_id AS id FROM portfolio_security WHERE portfolio_id = ? ORDER BY sort_order').all(portfolio.id) as { id: number }[]).map((r) => r.id);
+		const ever = new Set(state.positions.keys());
+		const byTicker = new Map(securities.map((s) => [s.id, s.ticker]));
+		const ids = [...order.filter((id) => ever.has(id)), ...[...ever].filter((id) => !order.includes(id)).sort((a, b) => (byTicker.get(a) ?? '').localeCompare(byTicker.get(b) ?? ''))];
+		const labels = new Map((db.prepare('SELECT id, coalesce(nullif(price_ticker, \'\'), ticker) AS label FROM security').all() as { id: number; label: string }[]).map((r) => [r.id, r.label]));
+		columns = ids.map((id) => ({ label: labels.get(id) ?? String(id), securityId: id }));
+	}
+
+	const quotes: Map<number, StoredQuote | { price: number; currency: string; date: string }> = latestQuotes(db);
+	const fx = new Map([...latestFx(db)].map(([currency, r]) => [currency, r.rate]));
+	if (reference) {
+		const sheetQuotes = referenceQuotes(reference, columns);
+		for (const [id, q] of sheetQuotes.prices) quotes.set(id, { ...q, date: options.today });
+		for (const [currency, rate] of sheetQuotes.fx) fx.set(currency, rate);
+	}
+	const view = portfolioView({
+		state,
+		securities: listSecurityInfo(db),
+		quotes,
+		schedules: currentSchedules(db),
+		fx,
+		cash: listAccounts(portfolio.id, db).map((a) => ({ currency: a.currency, amount: state.cash.get(a.id) ?? 0 })),
+		month: Number(options.today.slice(5, 7))
+	});
+	const listed = new Set(columns.map((c) => c.securityId));
+	const missing = view.rows.filter((r) => !listed.has(r.id)).map((r) => r.ticker);
+	if (missing.length) notes.push(`Valores con acciones sin columna en «${sheet}»: ${missing.join(', ')}.`);
+	const history = loadHistory(db, portfolio.id).history;
+	const model = buildControlCartera({
+		view,
+		state,
+		securities: listSecurityInfo(db),
+		currencyOf: new Map(securities.filter((s) => s.currency).map((s) => [s.id, s.currency!])),
+		fx,
+		columns,
+		history,
+		historyMonths: historyMonths(history, options.today, reference)
+	});
+	return { sheet, model, differences: reference ? diffControlCartera(model, reference) : null };
+}
+
 /** Calcula el registro de cada cartera con la disposición de la hoja y, si hay referencia, sus diferencias. */
 export function buildValidation(db: DatabaseSync, options: ValidationOptions): ValidationResult {
 	const notes: string[] = [];
 	const models: LogModel[] = [];
 	const comparisons: LogComparison[] = [];
+	const portfolios: PortfolioSheet[] = [];
 	const tickerOf = new Map(listSecurities(db).map((s) => [s.id, s.ticker]));
 	listPortfolios(db).forEach((portfolio, index) => {
 		const operations = loadOperations(portfolio.id, db);
 		const layout = layoutFor(db, portfolio, index, operations, options, notes);
 		const model = buildLog(operations, layout);
 		models.push(model);
+		portfolios.push(buildPortfolioSheet(db, portfolio, layout.main, options, notes));
 
 		if (layout.main) {
 			// Valores con movimientos en posiciones que no tienen columna: no aparecen en los bloques.
@@ -117,7 +211,7 @@ export function buildValidation(db: DatabaseSync, options: ValidationOptions): V
 			comparisons.push(diffLog(model, reference, { from: options.from, overrides }));
 		} else if (options.reference) notes.push(`La hoja de referencia no tiene la solapa «${layout.sheet}»: esa cartera no se compara.`);
 	});
-	return { models, comparisons, notes };
+	return { models, comparisons, portfolios, notes };
 }
 
 const MONEY = '#,##0.00;[Red]-#,##0.00';
@@ -163,6 +257,40 @@ function writeLog(workbook: Writer, model: LogModel): void {
 	ws.commit();
 }
 
+const FORMATS: Record<string, string> = { money: MONEY, pct: '0.00%', shares: '#,##0.######', price: '#,##0.0000', rate: '#,##0.000000' };
+
+function writeControlCartera(workbook: Writer, { sheet, model }: PortfolioSheet): void {
+	const ws = workbook.addWorksheet(sheet, { views: [{ state: 'frozen', xSplit: 2, ySplit: 1 }] });
+	ws.columns = Array.from({ length: model.historyTotalCol }, (_, i) => ({ width: i === 0 ? 38 : i === 1 ? 14 : 11 }));
+	for (let r = 1; r <= model.lastRow; r++) {
+		const row = ws.addRow(model.cells[r] ?? []);
+		const format = FORMATS[rowUnit(r)];
+		if (format) row.eachCell((cell, col) => {
+			if (typeof cell.value === 'number' && !(r >= CC.historyStart && col <= TOTAL_COL)) cell.numFmt = format;
+		});
+		if (r === 1) row.font = { bold: true };
+		row.commit();
+	}
+	ws.commit();
+}
+
+function writeControlDifferences(workbook: Writer, portfolios: PortfolioSheet[]): void {
+	const ws = workbook.addWorksheet('Diferencias cartera', { views: [{ state: 'frozen', ySplit: 1 }] });
+	ws.columns = [
+		{ header: 'Solapa', width: 16 }, { header: 'Celda', width: 8 }, { header: 'Concepto', width: 40 }, { header: 'Valor', width: 12 },
+		{ header: 'Hoja', width: 14 }, { header: 'Aplicación', width: 14 }, { header: 'Diferencia', width: 13 }, { header: 'Incidencia conocida', width: 12 }
+	];
+	ws.getRow(1).font = { bold: true };
+	for (const p of portfolios)
+		for (const d of p.differences ?? []) {
+			const row = ws.addRow([p.sheet, d.cell, d.concept, d.column, d.reference, d.app, d.difference, d.known]);
+			const format = FORMATS[rowUnit(d.row)];
+			if (format) for (const c of [5, 6, 7]) row.getCell(c).numFmt = format;
+			row.commit();
+		}
+	ws.commit();
+}
+
 function writeNotes(workbook: Writer, lines: string[]): void {
 	const ws = workbook.addWorksheet('Notas');
 	ws.columns = [{ width: 120 }];
@@ -204,6 +332,14 @@ function writeDifferences(workbook: Writer, result: ValidationResult, options: V
 	);
 	for (const c of result.comparisons)
 		lines.push(`${c.sheet}: ${c.referenceRows} filas en la hoja, ${c.checkpoints} cierres de día comparados (último: ${c.lastCheckpoint ?? '—'}), ${c.skippedDates} fechas sin comparar acumulados, ${c.differences.length} diferencias.`);
+	lines.push(
+		'',
+		'Cómo leer la solapa «Diferencias cartera» (cuadro de cartera frente a «Control cartera»; diferencia = aplicación − hoja):',
+		'· El cuadro de la aplicación se calcula con los precios y cambios de la hoja (filas 6 y 9), para que no salgan diferencias por la hora del precio.',
+		'· Tolerancia: un céntimo en importes, una centésima de punto en porcentajes y una millonésima en acciones, cambios y dividendos por acción.',
+		'· «Incidencia conocida» remite a docs/incidencias-migracion.md: C5 capital aportado (la apertura de 2014), C6 cobrado histórico, C9 coste de los valores traspasados, C10 cobrado desde la última compra, C11 histórico mensual de cobros.'
+	);
+	for (const p of result.portfolios) if (p.differences) lines.push(`${p.sheet}: ${p.differences.length} diferencias, ${p.differences.filter((d) => !d.known).length} sin incidencia conocida.`);
 	if (result.notes.length) lines.push('', ...result.notes);
 	writeNotes(workbook, lines);
 }
@@ -219,14 +355,17 @@ export async function exportValidation(db: DatabaseSync, options: ValidationOpti
 		}
 	});
 	const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({ stream, useStyles: true, useSharedStrings: false });
-	if (options.reference) writeDifferences(workbook, result, options);
-	else if (result.notes.length) writeNotes(workbook, result.notes);
+	if (options.reference) {
+		writeDifferences(workbook, result, options);
+		if (result.portfolios.some((p) => p.differences)) writeControlDifferences(workbook, result.portfolios);
+	} else if (result.notes.length) writeNotes(workbook, result.notes);
 	for (const model of result.models) writeLog(workbook, model);
+	for (const p of result.portfolios) writeControlCartera(workbook, p);
 	await workbook.commit();
 	return { data: new Uint8Array(Buffer.concat(chunks)), result };
 }
 
-/** Lee de un libro las solapas de registro (`Log`, `Log…`) que sirven de referencia. */
+/** Lee de un libro las solapas que sirven de referencia: los registros (`Log`, `Log…`) y `Control cartera`. */
 export function readReference(path: string): Promise<Map<string, SheetRows>> {
-	return readSheets(path, (name) => name.startsWith('Log'));
+	return readSheets(path, (name) => name.startsWith('Log') || name === CONTROL);
 }

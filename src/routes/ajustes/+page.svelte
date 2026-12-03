@@ -34,10 +34,10 @@
 <section>
 	<h2>Exportación de validación</h2>
 	<p>
-		Libro de cálculo con el registro de cada cartera tal como lo calcula la aplicación, con las mismas columnas que la solapa <code>Log</code> de la hoja, para compararlos lado a lado.
+		Libro de cálculo con el registro y el cuadro de cada cartera tal como los calcula la aplicación, con la disposición de las solapas <code>Log</code> y <code>Control cartera</code> de la hoja, para compararlos lado a lado.
 		<a href="/ajustes/validacion" download>Descargar sin comparar</a>.
 	</p>
-	<p>Si adjuntas una copia de la hoja (descargada como .xlsx), el libro incluye además una solapa con las diferencias de más de un céntimo, por fecha y columna.</p>
+	<p>Si adjuntas una copia de la hoja (descargada como .xlsx), el libro incluye además las diferencias de más de un céntimo: las del registro, por fecha y columna, y las del cuadro, por celda («Diferencias cartera»), calculado con los precios y cambios de la hoja.</p>
 	<form method="POST" action="/ajustes/validacion" enctype="multipart/form-data">
 		<input type="file" name="referencia" accept=".xlsx" required aria-label="Copia de la hoja" />
 		<label>Detallar diferencias desde <input type="date" name="desde" /></label>

@@ -45,26 +45,40 @@ export interface SheetPrice {
 	date: string | null;
 }
 
-function sheetDate(text: string): string | null {
+const isRealDate = (y: number, m: number, d: number) => m >= 1 && m <= 12 && d >= 1 && d <= new Date(Date.UTC(y, m, 0)).getUTCDate();
+const iso = (y: number, m: number, d: number) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+
+/**
+ * Fecha de la hoja de precios. Con barras, el orden depende de la configuración regional de la hoja:
+ * `3/12/2026` es el 3 de diciembre en una hoja española y el 12 de marzo en una estadounidense.
+ * Como es la fecha de la última cotización, se toma la lectura más reciente que no pase de `today`;
+ * si las dos pasan, la más temprana (y quien llama la descarta por futura).
+ */
+function sheetDate(text: string, today: string): string | null {
 	const t = text.trim();
 	let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(t);
 	if (m) return `${m[1]}-${m[2]}-${m[3]}`;
 	m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(t);
-	return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : null;
+	if (!m) return null;
+	const [a, b, y] = [Number(m[1]), Number(m[2]), Number(m[3])];
+	const candidates = [isRealDate(y, b, a) ? iso(y, b, a) : null, isRealDate(y, a, b) ? iso(y, a, b) : null].filter((d): d is string => d != null).sort();
+	const past = candidates.filter((d) => d <= today);
+	return past.at(-1) ?? candidates[0] ?? null;
 }
 
 /**
  * Pestaña `actual` de la hoja de precios: ticker, precio, moneda y fecha, con o sin fila de títulos.
- * Las filas sin precio válido (errores de la fuente, celdas vacías) se saltan.
+ * Las filas sin precio válido (errores de la fuente, celdas vacías) se saltan. `today` (AAAA-MM-DD)
+ * sirve para leer las fechas con barras en el orden que tenga sentido.
  */
-export function parsePriceCsv(text: string): SheetPrice[] {
+export function parsePriceCsv(text: string, today = '9999-12-31'): SheetPrice[] {
 	const out: SheetPrice[] = [];
 	for (const [ticker = '', priceText = '', currencyText = '', dateText = ''] of parseCsv(text)) {
 		const price = parseDecimal(priceText);
 		if (!ticker.trim() || price == null || !Number.isFinite(price) || price <= 0) continue;
 		const currency = currencyText.trim().toUpperCase() || null;
 		const pence = currency === 'GBX' || currency === 'GBP.P' || currencyText.trim() === 'GBp';
-		out.push({ ticker: ticker.trim().toUpperCase(), price: pence ? price / 100 : price, currency: pence ? 'GBP' : currency, date: sheetDate(dateText) });
+		out.push({ ticker: ticker.trim().toUpperCase(), price: pence ? price / 100 : price, currency: pence ? 'GBP' : currency, date: sheetDate(dateText, today) });
 	}
 	return out;
 }

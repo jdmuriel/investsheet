@@ -1,6 +1,6 @@
 # Diseño
 
-Diseño técnico de la herramienta descrita en la [especificación](especificacion.md). **Estado: describe la aplicación en producción** (fases 1 y 2, y la selección de la 3; esquema en la migración 10). Lo que aún no existe va marcado como *pendiente*, con su tarea de [plan.md](plan.md), que es donde se sigue el avance. Las decisiones tomadas sobre la migración están en [§10](#10-cuestiones-abiertas).
+Diseño técnico de la herramienta descrita en la [especificación](especificacion.md). **Estado: describe la aplicación en producción** (fases 1 y 2, y la selección de la 3; esquema en la migración 11). Lo que aún no existe va marcado como *pendiente*, con su tarea de [plan.md](plan.md), que es donde se sigue el avance. Las decisiones tomadas sobre la migración están en [§10](#10-cuestiones-abiertas).
 
 ## 1. Resumen
 
@@ -121,6 +121,7 @@ oauth_token(hash, grant_id, kind, expires_at)                     -- kind: acces
 | 8 | Orden del cuadro, precio objetivo, dividendo estimado y selección mensual |
 | 9 | `account.foreign_broker`: el broker extranjero no retiene en destino |
 | 10 | Tablas OAuth |
+| 11 | Devuelve a su día los precios de la hoja guardados con la fecha al revés (mes/día leído como día/mes) |
 
 Puntos de diseño:
 

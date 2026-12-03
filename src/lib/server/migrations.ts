@@ -321,5 +321,28 @@ CREATE TABLE oauth_token (
 );
 CREATE INDEX oauth_token_grant ON oauth_token(grant_id);
 `
+	},
+	{
+		version: 11,
+		sql: `
+-- La hoja de precios escribe la fecha como mes/día/año y se leía como día/mes/año: el precio del
+-- 3 de diciembre se guardaba el 12 de marzo, y el último precio parecía el de días atrás.
+-- Se corrige la fecha de los precios de la hoja cuya lectura al revés es posterior y no pasa del día en que se leyeron.
+CREATE TEMP TABLE misdated AS
+SELECT security_id, date, substr(date, 1, 5) || substr(date, 9, 2) || '-' || substr(date, 6, 2) AS fixed, fetched_at
+FROM price
+WHERE source = 'sheet' AND CAST(substr(date, 9, 2) AS INTEGER) BETWEEN 1 AND 12
+	AND substr(date, 1, 5) || substr(date, 9, 2) || '-' || substr(date, 6, 2) > date
+	AND substr(date, 1, 5) || substr(date, 9, 2) || '-' || substr(date, 6, 2) <= date(fetched_at, '+1 day');
+-- Si en la fecha buena ya hay un precio leído antes, manda el mal fechado, que es más reciente; uno tecleado a mano se respeta.
+DELETE FROM price WHERE source <> 'manual'
+	AND EXISTS (SELECT 1 FROM misdated m WHERE m.security_id = price.security_id AND m.fixed = price.date AND m.fetched_at >= price.fetched_at);
+DELETE FROM price
+WHERE EXISTS (SELECT 1 FROM misdated m WHERE m.security_id = price.security_id AND m.date = price.date
+	AND EXISTS (SELECT 1 FROM price q WHERE q.security_id = m.security_id AND q.date = m.fixed));
+UPDATE price SET date = (SELECT m.fixed FROM misdated m WHERE m.security_id = price.security_id AND m.date = price.date)
+WHERE EXISTS (SELECT 1 FROM misdated m WHERE m.security_id = price.security_id AND m.date = price.date);
+DROP TABLE misdated;
+`
 	}
 ];

@@ -97,14 +97,14 @@ export async function refreshPrices(db: DatabaseSync, options: { url?: string; f
 	} catch (e) {
 		return finish({ ok: false, updated: 0, unknown: [], error: `No se ha podido leer la hoja de precios: ${e instanceof Error ? e.message : e}.` });
 	}
-	const prices = parsePriceCsv(text);
+	const date = options.today ?? today();
+	const prices = parsePriceCsv(text, date);
 	if (prices.length === 0) return finish({ ok: false, updated: 0, unknown: [], error: 'La hoja de precios no trae ningún precio válido.' });
 
 	const securities = db.prepare('SELECT id, ticker, price_ticker AS priceTicker, currency FROM security').all() as { id: number; ticker: string; priceTicker: string | null; currency: string | null }[];
 	const byTicker = new Map<string, (typeof securities)[number]>();
 	for (const s of securities) byTicker.set(s.ticker.toUpperCase(), s);
 	for (const s of securities) if (s.priceTicker) byTicker.set(s.priceTicker.toUpperCase(), s);
-	const date = options.today ?? today();
 	const unknown: string[] = [];
 	let updated = 0;
 	db.exec('BEGIN IMMEDIATE');

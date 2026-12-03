@@ -8,7 +8,7 @@ Dificultad orientativa de cada tarea, para elegir modelo: 🟢 mecánica y acota
 
 ## Estado actual (22 de noviembre de 2026)
 
-- **En producción**: <https://invest.jdmuriel.com>, con inicio de sesión de Google y los datos históricos cargados (3 carteras, 2.918 operaciones). Todo lo hecho está fusionado en `main` y desplegado; el esquema va por la migración 10. Node 26 (LTS) en la imagen y en la acción de despliegue.
+- **En producción**: <https://invest.jdmuriel.com>, con inicio de sesión de Google y los datos históricos cargados (3 carteras, 2.918 operaciones). Todo lo hecho está fusionado en `main` y desplegado; el esquema va por la migración 11. Node 26 (LTS) en la imagen y en la acción de despliegue.
 - **Servidor MCP con OAuth** en `/mcp` (1.19), desplegado el 26/11: falta que el propietario añada el conector en Claude.
 - **Funciona (fase 1)**: listado de movimientos con acumulados, métricas anuales y objetivos, con vista de móvil y edición en ventana emergente; alta, edición, duplicado y borrado de operaciones; cartera fija en la barra superior; mantenimiento de cuentas y valores; conciliación de saldos; exportación de validación con el formato de `Log`; API para asistentes (con token, ya activa); descarga y restauración de la base de datos; instalable como aplicación (1.15).
 - **Funciona (fase 2)**: cuadro de cartera en la portada, con el orden de `Control cartera` por defecto y editable, columnas de dividendo por meses y ficha del valor en ventana emergente; calendario y cambios de dividendo; precios desde la hoja publicada «investsheet — precios» o a mano; tipos de cambio del BCE; importación de los datos de la hoja que no son operaciones. Comparado valor a valor con `Control cartera`: las diferencias que quedan están explicadas en las [incidencias](incidencias-migracion.md) (C5, C6, C9, C10).
@@ -118,6 +118,12 @@ Objetivo: poder dejar de usar la hoja.
 - [ ] **4.4 Evolución de la inversión** (RF-39). 🟢
 - [ ] **4.5 Crecimiento de dividendos**: orgánico frente a compras (RF-40). 🟡 Hecho mes a mes en la vista Mes del historial (reparto de cada diferencia entre acciones, dividendo por acción y tipo de cambio); falta el resumen anual por valor.
 - [ ] **4.6 Importación de extractos CSV** de Degiro e Interactive Brokers (RF-09). 🔴
+- [ ] **4.7 Importación desde MyInvestor contra su API** (RF-09). 🔴 Ninguna exportación de MyInvestor trae el desglose de los dividendos: el `salida.xls` de Inversis («Consulta de operaciones») y los movimientos de la cuenta solo dan el neto, y no llegan correos del cobro de dividendos. La API interna de la aplicación de MyInvestor sí lo da, y es lo que usaría el importador:
+  - Dividendos: `/broker/v2/financial-events?accountId=` y `/broker/v2/financial-events/{id}`, con bruto (`taxSharesMarketExpenses`), retención en origen (`taxSharesOriginWithholding`) y en destino (`taxSharesDestinationWithholding`) por acción; se cruzan con el abono `ABONO DE DIVIDENDO` de la cuenta, cuyo concepto lleva «NOMBRE @ títulos».
+  - Compras y ventas: `/broker/v2/stock-orders` y `/broker/v2/stock-orders/{id}`, con títulos ejecutados, precio en la divisa, bruto, neto, comisiones e ISIN.
+  - Referencia: [finanze/finanze](https://github.com/finanze/finanze), `finanze/infrastructure/client/entity/financial/myinvestor/v2/` (`myinvestor_client.py` para el inicio de sesión y las llamadas, `myinvestor_fetcher.py` para el cruce y la comprobación bruto − retenciones = neto). Su licencia es AGPL: sirve para conocer la API, no para copiar código.
+  - Por resolver: el inicio de sesión (usuario, contraseña y a veces doble factor), dónde guardar la credencial, y el tipo de cambio de los dividendos en divisa, que la API no parece dar (finanze solo acepta los cobrados en euros); si falta, se toma el del BCE de la fecha y la operación queda marcada para revisarla. Es una API no documentada y puede cambiar sin aviso.
+  - Otras fuentes vistas, sin retenciones o solo para compras y ventas: [fleveque/dividend-portfolio](https://github.com/fleveque/dividend-portfolio) (dividendos netos desde `salida.xls`), [blastik/myinvestor-importer-addon](https://github.com/blastik/myinvestor-importer-addon) (movimientos y fondos de Inversis) e [IgnacioMurubeCrego/myInvestor-Email-Processor](https://github.com/IgnacioMurubeCrego/myInvestor-Email-Processor) (correos de compra y venta, que sí traen retención en origen y destino).
 
 ## Mejoras pedidas por el propietario (2026-11-21)
 
@@ -266,6 +272,7 @@ Tareas que el propietario ha decidido dejar para mucho más adelante; no se abor
 | 2026-11-27 | Retoques del historial de dividendos: la vista Mes deja de compararse con el trimestre anterior (texto y columnas) y la tabla completa ordena los valores como la cartera (`sort_order`), no por su posición en el cuadro. |
 | 2026-11-27 | Cartera: la tarjeta de capital muestra en grande lo aportado y debajo lo que incluye la reinversión; tarjeta nueva con el cambio $/€ y debajo el resto de monedas (BCE). Ajustes enlaza con Precios, y Precios guarda la dirección de edición de la hoja (`prices_sheet_url`) para el botón «Abrir hoja de precios». |
 | 2026-11-30 | `diseno.md` puesto al día con el código: capas, módulos del motor, migraciones 2 a 10 y tablas OAuth, rutas reales, gráficos SVG propios, precios y cambios a demanda, secretos y despliegue; lo que falta va marcado como pendiente con su tarea. El plan de la fase 1 se sustituye por un enlace a este fichero. |
+| 2026-12-03 | Tarea 4.7 anotada: importación desde MyInvestor contra su API. Corregida la fecha de los precios: la hoja de precios es estadounidense (mes/día/año) y se leía como día/mes/año, de modo que desde el 1 de diciembre los precios nuevos se guardaban en enero, febrero y marzo y el último precio se quedaba en el 1/12. El lector elige el orden con sentido (la lectura más reciente que no sea futura) y la migración 11 devuelve a su día los precios ya guardados. |
 
 ## Ideas para más adelante
 

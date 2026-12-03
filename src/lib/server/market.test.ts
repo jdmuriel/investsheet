@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { DatabaseSync } from 'node:sqlite';
-import { openDatabase } from './db.ts';
+import { migrate, openDatabase } from './db.ts';
 import { currentSchedules, deleteChange, deleteScheduleVersion, listChanges, saveSchedule, scheduleVersions } from './dividends.ts';
 import { fxOn, latestFx, latestQuotes, marketStatus, refreshFx, refreshPrices, saveManualPrice, savePrice } from './market.ts';
 
@@ -55,6 +55,43 @@ describe('precios', () => {
 		expect(saveManualPrice(db, ACME, { price: 'caro', date: '2020-06-04' }).ok).toBe(false);
 		saveManualPrice(db, ACME, { price: '', date: '2020-06-04' });
 		expect(db.prepare('SELECT count(*) AS n FROM price WHERE security_id = 1').get()).toEqual({ n: 1 });
+	});
+});
+
+describe('fechas de la hoja de precios', () => {
+	it('una hoja estadounidense (mes/día/año) guarda el precio en su día', async () => {
+		const csv = 'Ticker,Precio,Moneda,Fecha\nBME:ACME,12,EUR,12/3/2030 13:15:47\nUSCO,330,USD,12/2/2030 16:00:00';
+		await refreshPrices(db, { url: 'x', fetch: serving(csv), today: '2030-12-03' });
+		expect(latestQuotes(db).get(ACME)).toMatchObject({ date: '2030-12-03', price: 12 });
+		expect(latestQuotes(db).get(USCO)).toMatchObject({ date: '2030-12-02', price: 330 });
+	});
+
+	it('la migración 11 devuelve a su día los precios guardados con la fecha al revés', () => {
+		const put = db.prepare('INSERT INTO price (security_id, date, price, currency, source, fetched_at) VALUES (?,?,?,?,?,?)');
+		// ACME: el 1/12 por la mañana se guardó bien (11) y por la tarde al revés, como 12 de enero (12); luego 2 y 3 de diciembre.
+		put.run(ACME, '2030-12-01', 11, 'EUR', 'sheet', '2030-12-01 08:00:00');
+		put.run(ACME, '2030-01-12', 12, 'EUR', 'sheet', '2030-12-01 20:00:00');
+		put.run(ACME, '2030-02-12', 13, 'EUR', 'sheet', '2030-12-02 20:00:00');
+		put.run(ACME, '2030-03-12', 14, 'EUR', 'sheet', '2030-12-03 18:00:00');
+		// USCO: un precio a mano el 1/12 se respeta; el de la hoja de ese día, al revés, sobra.
+		put.run(USCO, '2030-12-01', 300, 'USD', 'manual', '2030-12-01 09:00:00');
+		put.run(USCO, '2030-01-12', 301, 'USD', 'sheet', '2030-12-01 20:00:00');
+		// Precios bien fechados que no se tocan: uno antiguo de la hoja leído ese mismo día y uno de la hoja antigua.
+		put.run(UKCO, '2030-05-11', 10, 'GBP', 'sheet', '2030-05-11 18:00:00');
+		put.run(UKCO, '2030-01-12', 9, 'GBP', 'legacy', '2030-12-05 10:00:00');
+		db.exec('PRAGMA user_version = 10');
+		migrate(db);
+		const rows = (id: number) => db.prepare('SELECT date, price, source FROM price WHERE security_id = ? ORDER BY date').all(id).map((r) => ({ ...r }));
+		expect(rows(ACME)).toEqual([
+			{ date: '2030-12-01', price: 12, source: 'sheet' },
+			{ date: '2030-12-02', price: 13, source: 'sheet' },
+			{ date: '2030-12-03', price: 14, source: 'sheet' }
+		]);
+		expect(rows(USCO)).toEqual([{ date: '2030-12-01', price: 300, source: 'manual' }]);
+		expect(rows(UKCO)).toEqual([
+			{ date: '2030-01-12', price: 9, source: 'legacy' },
+			{ date: '2030-05-11', price: 10, source: 'sheet' }
+		]);
 	});
 });
 

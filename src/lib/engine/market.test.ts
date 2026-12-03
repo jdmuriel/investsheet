@@ -20,6 +20,19 @@ describe('hoja de precios', () => {
 			{ ticker: 'LON:UKCO', price: 12.5, currency: 'GBP', date: null }
 		]);
 	});
+
+	it('lee las fechas con barras en el orden de la hoja, sea española o estadounidense', () => {
+		const dates = (csv: string, today?: string) => parsePriceCsv(csv, today).map((p) => p.date);
+		// Hoja estadounidense: mes/día/año.
+		expect(dates('A,1,USD,12/3/2030 13:15:47\nB,1,USD,11/20/2030 16:00:00', '2030-12-03')).toEqual(['2030-12-03', '2030-11-20']);
+		// Hoja española: día/mes/año.
+		expect(dates('A,1,EUR,3/12/2030 17:35:00\nB,1,EUR,20/11/2030', '2030-12-03')).toEqual(['2030-12-03', '2030-11-20']);
+		// Ambigua: la lectura más reciente que no sea futura.
+		expect(dates('A,1,EUR,1/12/2031', '2031-01-13')).toEqual(['2031-01-12']);
+		expect(dates('A,1,EUR,1/12/2031', '2031-12-05')).toEqual(['2031-12-01']);
+		// Las dos futuras: la más temprana, que quien llama descarta; y una fecha imposible no es fecha.
+		expect(dates('A,1,EUR,1/2/2040\nB,1,EUR,31/31/2030', '2030-06-01')).toEqual(['2040-01-02', null]);
+	});
 });
 
 describe('tipos de cambio del BCE', () => {

@@ -5,7 +5,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import { proposeOperations, type ExistingOperation, type MiEvent, type MiFlow, type MiOrder, type MiSnapshot, type Proposal } from '../engine/myinvestor.ts';
+import { eventDates, isDividendEvent, proposeOperations, type ExistingOperation, type MiEvent, type MiFlow, type MiOrder, type MiSnapshot, type Proposal } from '../engine/myinvestor.ts';
 import { isOperationType, typeDefinition } from '../engine/operations.ts';
 import { fxOn, getSetting, setSetting } from './market.ts';
 import { saveOperation } from './operations.ts';
@@ -165,15 +165,25 @@ export class MyInvestorClient {
 		return String((await this.data<{ status?: string }>('GET', `/signature/api/v3/signature?signatureRequestId=${signatureRequestId}`)).status ?? '');
 	}
 
-	/** Dividendos (eventos `DE`) entre dos fechas, con su detalle. */
+	/**
+	 * Eventos de la cuenta de valores; los dividendos (`DE`) del periodo, con su detalle. Se guardan todos, también
+	 * los que no son del periodo, para poder ver en la descarga qué ha devuelto MyInvestor.
+	 */
 	async events(securitiesAccountId: string, from: string, to: string): Promise<MiEvent[]> {
 		const all = await this.data<MiEvent[]>('GET', `/broker/v2/financial-events?accountId=${securitiesAccountId}`);
+		if (!Array.isArray(all)) throw new Error('MyInvestor ha devuelto los eventos de la cuenta de valores en un formato desconocido.');
 		const min = addDays(from, -10);
 		const max = addDays(to, 10);
-		const dates = (e: MiEvent) => [e.operationDate, e.execDate, e.valueDate].filter((d) => d != null).map((d) => String(d).slice(0, 10));
-		const wanted = all.filter((e) => e.eventType === 'DE' && dates(e).some((d) => d >= min && d <= max));
-		for (const e of wanted) e.detail = await this.data<MiEvent['detail']>('GET', `/broker/v2/financial-events/${e.eventId}?accountId=${securitiesAccountId}`).catch(() => null);
-		return wanted;
+		for (const e of all) {
+			if (!isDividendEvent(e) || !eventDates(e).some((d) => d >= min && d <= max)) continue;
+			try {
+				e.detail = await this.data<MiEvent['detail']>('GET', `/broker/v2/financial-events/${e.eventId}?accountId=${securitiesAccountId}`);
+			} catch (error) {
+				e.detail = null;
+				e.detailError = error instanceof Error ? error.message : String(error);
+			}
+		}
+		return all;
 	}
 
 	/** Órdenes de compra y venta entre dos fechas; las ejecutadas, con su detalle. */

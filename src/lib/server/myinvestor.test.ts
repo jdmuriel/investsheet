@@ -124,10 +124,10 @@ describe('cliente', () => {
 		expect(result).toMatchObject({ status: 'error', message: expect.stringMatching(/captcha/) });
 	});
 
-	it('descarga movimientos por tramos, eventos del periodo y órdenes ejecutadas con su detalle', async () => {
+	it('descarga movimientos por tramos, eventos con el detalle de los dividendos del periodo y órdenes ejecutadas con su detalle', async () => {
 		const api = fakeApi({
 			'GET /cperf-server/api/v2/cash-accounts/C1/flows': () => [200, { payload: { data: { flowList: [{ reference: 'F', operationDate: '2026-02-01', amount: 1 }] } } }],
-			'GET /broker/v2/financial-events?': () => [200, { payload: { data: [{ eventId: 'E1', eventType: 'DE', operationDate: '2026-02-01' }, { eventId: 'E0', eventType: 'DE', operationDate: '2020-01-01' }] } }],
+			'GET /broker/v2/financial-events?': () => [200, { payload: { data: [{ eventId: 'E1', eventType: 'DE', operationDate: '2026-02-01' }, { eventId: 'E2', eventType: 'de', operationDate: Date.UTC(2026, 2, 10) }, { eventId: 'E0', eventType: 'DE', operationDate: '2020-01-01' }, { eventId: 'X1', eventType: 'SP', operationDate: '2026-02-01' }] } }],
 			'GET /broker/v2/financial-events/E1': () => [200, { payload: { data: { eventCurrency: 'EUR' } } }],
 			'GET /broker/v2/stock-orders?': () => [200, { payload: { data: [{ id: 'O1', status: 'COMPLETE' }, { id: 'O2', status: 'CANCEL' }] } }],
 			'GET /broker/v2/stock-orders/O1': () => [200, { payload: { data: { executedShares: 1 } } }]
@@ -142,7 +142,13 @@ describe('cliente', () => {
 			'GET /cperf-server/api/v2/cash-accounts/C1/flows?dateFrom=20260101&dateTo=20260228'
 		]);
 		expect(result.snapshot.flows).toHaveLength(1);
-		expect(result.snapshot.events.map((e) => [e.eventId, e.detail])).toEqual([['E1', { eventCurrency: 'EUR' }]]);
+		// Se guardan todos los eventos; el detalle, solo de los dividendos del periodo (también con la fecha en milisegundos).
+		expect(result.snapshot.events.map((e) => [e.eventId, e.detail ?? null, e.detailError ?? null])).toEqual([
+			['E1', { eventCurrency: 'EUR' }, null],
+			['E2', null, 'MyInvestor respondió 404 a /broker/v2/financial-events/E2.'],
+			['E0', null, null],
+			['X1', null, null]
+		]);
 		expect(result.snapshot.orders.map((o) => [o.id, o.detail ?? null])).toEqual([
 			['O1', { executedShares: 1 }],
 			['O2', null]

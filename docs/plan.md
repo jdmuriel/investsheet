@@ -279,6 +279,7 @@ Tareas que el propietario ha decidido dejar para mucho más adelante; no se abor
 | 2026-12-03 | Tarea 2.7: la exportación de validación añade una solapa por cartera con la disposición de `Control cartera` y, con la hoja, «Diferencias cartera» con su incidencia conocida. Con la hoja, usa sus precios y cambios. Contra la hoja real, todas las diferencias tienen incidencia (nuevas C12, C13 y H16). |
 | 2026-12-03 | Fusionadas en `main` y desplegadas la 2.7 y la 4.7 (migración 12). El propietario corrige H16 en la hoja. |
 | 2026-12-03 | El propietario pone el calendario de `SHELL` en dólares (P11). La exportación de `Control cartera` escribe el calendario en la moneda de la columna, como la hoja; con eso desaparece C13 y todas las diferencias con la hoja tienen incidencia. |
+| 2026-12-03 | Primera importación real desde MyInvestor: el acceso y la descarga funcionan, pero los dividendos llegan sin retenciones. El filtro por fechas de los eventos no admitía fechas en milisegundos, y un fallo al bajar el detalle se perdía sin aviso. Ahora la descarga guarda todos los eventos y cada dividendo sin desglose explica por qué. Pendiente de ver la causa con los datos reales. |
 | 2026-12-03 | El propietario da a la columna D de la hoja de precios el formato `aaaa-mm-dd`; `hoja-precios.md` lo pide así. La lectura con barras se conserva por si se pierde el formato. Fusionado en `main` y desplegado (migración 11); el propietario comprueba que el cuadro y la selección ya muestran los precios del día. |
 
 ## Ideas para más adelante

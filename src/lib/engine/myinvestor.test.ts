@@ -76,6 +76,12 @@ describe('dividendos', () => {
 		expect(selectedByDefault(p)).toBe(false);
 	});
 
+	it('explica por qué falta el desglose', () => {
+		const note = (events: object[]) => proposeOperations(snapshot({ flows: [acmeDividend.flow], events: events as MiSnapshot['events'] }), context())[0].notes.join(' ');
+		expect(note([])).toMatch(/ningún dividendo/);
+		expect(note([{ ...acmeDividend.event, detail: null, detailError: 'MyInvestor respondió 500' }])).toMatch(/No se pudo descargar el detalle del evento \(MyInvestor respondió 500\)/);
+	});
+
 	it('absorbe en la retención en destino un céntimo de redondeo a favor', () => {
 		const [p] = proposeOperations(snapshot({ flows: [{ ...acmeDividend.flow, amount: 8.11 }], events: [acmeDividend.event] }), context());
 		expect(p.fields).toMatchObject({ amount: '10', whtDest: '1.89', cashTotal: '8.11' });

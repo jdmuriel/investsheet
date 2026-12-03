@@ -51,6 +51,8 @@ export interface MiEvent {
 	execDate?: string | number | null;
 	valueDate?: string | number | null;
 	detail?: MiEventDetail | null;
+	/** Por qué no se pudo descargar el detalle, si falló. */
+	detailError?: string | null;
 }
 
 export interface MiOrderDetail {
@@ -240,7 +242,10 @@ function base(key: string, date: string, concept: string, cash: Cents): Proposal
 	return { key, date, type: null, securityId: null, isin: '', ticker: '', name: '', concept, cash, fields: {}, detail: '', status: 'nueva', notes: [], matchId: null, flowRefs: [] };
 }
 
-function eventDates(e: { operationDate?: string | number | null; execDate?: string | number | null; valueDate?: string | number | null }): string[] {
+/** Evento de dividendo (`DE`). */
+export const isDividendEvent = (e: { eventType?: string | null }) => text(e.eventType).toUpperCase() === 'DE';
+
+export function eventDates(e: { operationDate?: string | number | null; execDate?: string | number | null; valueDate?: string | number | null }): string[] {
 	return [e.operationDate, e.execDate, e.valueDate].map(apiDate).filter(Boolean);
 }
 
@@ -324,7 +329,7 @@ function dividendProposal(flow: MiFlow, events: MiEvent[], ctx: ProposeContext, 
 	p.flowRefs.push(flow.reference);
 	const name = normalizeName(flow.concept);
 	const flowDates = [date, apiDate(flow.valueDate)].filter(Boolean);
-	const matches = events.filter((e) => text(e.eventType).toUpperCase() === 'DE' && normalizeName(e.toolDescription) === name && eventDates(e).some((ed) => flowDates.some((fd) => days(fd, ed) <= SETTLEMENT_DAYS)));
+	const matches = events.filter((e) => isDividendEvent(e) && normalizeName(e.toolDescription) === name && eventDates(e).some((ed) => flowDates.some((fd) => days(fd, ed) <= SETTLEMENT_DAYS)));
 	const event = matches.length === 1 ? matches[0] : null;
 	if (event) {
 		p.isin = text(event.isin);
@@ -340,7 +345,19 @@ function dividendProposal(flow: MiFlow, events: MiEvent[], ctx: ProposeContext, 
 	if (!event || !d || !shares || !(grossPs > 0) || !(originPs >= 0) || !(destPs >= 0)) {
 		// Sin desglose: se propone el neto como bruto, para completarlo a mano.
 		p.status = 'incompleta';
-		p.notes.push(matches.length > 1 ? 'Hay varios eventos que encajan con este cobro.' : !event ? 'No se ha encontrado el evento del dividendo: falta el desglose.' : 'El evento no trae el desglose por acción.');
+		p.notes.push(
+			matches.length > 1
+				? 'Hay varios eventos que encajan con este cobro.'
+				: !events.some(isDividendEvent)
+					? 'MyInvestor no ha devuelto ningún dividendo de la cuenta de valores: falta el desglose.'
+					: !event
+						? 'No se ha encontrado el evento del dividendo: falta el desglose.'
+						: event.detailError
+							? `No se pudo descargar el detalle del evento (${event.detailError}).`
+							: !shares
+								? 'No se sabe cuántas acciones cobraron el dividendo.'
+								: 'El evento no trae el desglose por acción.'
+		);
 		p.fields = { currency: accountCurrency, amount: money(net), cashTotal: money(net), ...(shares ? { quantity: field(shares, 6) } : {}) };
 		p.detail = `neto ${show(net)} ${accountCurrency}`;
 		return p;

@@ -8,7 +8,7 @@ Dificultad orientativa de cada tarea, para elegir modelo: 🟢 mecánica y acota
 
 ## Estado actual (3 de diciembre de 2026)
 
-- **En producción**: <https://invest.jdmuriel.com>, con inicio de sesión de Google y los datos históricos cargados (3 carteras, 2.918 operaciones). Todo lo hecho está fusionado en `main` y desplegado; el esquema va por la migración 11 (la 12, de MyInvestor, está en la rama `claude/lucid-hawking-sutl41` sin desplegar). Node 26 (LTS) en la imagen y en la acción de despliegue.
+- **En producción**: <https://invest.jdmuriel.com>, con inicio de sesión de Google y los datos históricos cargados (3 carteras, 2.918 operaciones). Todo lo hecho está fusionado en `main` y desplegado; el esquema va por la migración 12. Node 26 (LTS) en la imagen y en la acción de despliegue.
 - **Servidor MCP con OAuth** en `/mcp` (1.19), desplegado el 26/11: falta que el propietario añada el conector en Claude.
 - **Funciona (fase 1)**: listado de movimientos con acumulados, métricas anuales y objetivos, con vista de móvil y edición en ventana emergente; alta, edición, duplicado y borrado de operaciones; cartera fija en la barra superior; mantenimiento de cuentas y valores; conciliación de saldos; exportación de validación con el formato de `Log` y de `Control cartera`; API para asistentes (con token, ya activa); descarga y restauración de la base de datos; instalable como aplicación (1.15).
 - **Funciona (fase 2)**: cuadro de cartera en la portada, con el orden de `Control cartera` por defecto y editable, columnas de dividendo por meses y ficha del valor en ventana emergente; calendario y cambios de dividendo; precios desde la hoja publicada «investsheet — precios» o a mano; tipos de cambio del BCE; importación de los datos de la hoja que no son operaciones. Comparado valor a valor con `Control cartera`: las diferencias que quedan están explicadas en las [incidencias](incidencias-migracion.md) (C5, C6, C9, C10).
@@ -16,10 +16,10 @@ Dificultad orientativa de cada tarea, para elegir modelo: 🟢 mecánica y acota
 - **Migración**: revisadas las erratas de la hoja y corregidas en la aplicación y en la hoja (H2, H11, H13, H14). El resumen está al principio de [incidencias-migracion.md](incidencias-migracion.md).
 - **No existe todavía**: copias automáticas externas (1.11, pasada a la fase 3), valores en estudio (3.1) e informes (fase 4). Las pruebas de extremo a extremo (1.16) se cancelan.
 - **Precios** (2026-12-03): corregida la lectura de la fecha de la hoja de precios, que es estadounidense (mes/día/año); desplegado con la migración 11 y comprobado por el propietario. La columna D de la hoja ya sale en `aaaa-mm-dd`.
-- **MyInvestor** (4.7): hecha la importación contra la API de su aplicación, en Ajustes → «Importar desde MyInvestor», con `npm run myinvestor` como alternativa si pide captcha. Sin probar aún contra MyInvestor y sin desplegar.
+- **MyInvestor** (4.7): hecha la importación contra la API de su aplicación, en Ajustes → «Importar desde MyInvestor», con `npm run myinvestor` como alternativa si pide captcha. Desplegada el 3/12; falta la primera importación real.
 - **Mejoras tras el primer uso** (2026-11-21): hecha toda la lista M1.x y M2.x (más abajo), fusionada y desplegada, y corregidos los cambios de dividendo con fecha anterior al calendario importado.
 - **Pendiente del propietario**: pegar en `/precios` la dirección de edición de la hoja de precios (para el botón «Abrir hoja de precios»); dejar bien el dividendo de `O` (en su ficha, borrar la versión suelta del calendario del 11/11/2026 y volver a meter el cambio a 0,274 desde el 11/11; el calendario importado tenía 0,27 aunque los cambios anotados llegaban a 0,2715); añadir a la hoja de precios `BMY`, `GOOGL` y los 9 candidatos dados de alta desde `Selección` (AD, DGE, ENX, ASML, META, AMZN, BNTX, NOVO-B, LDA); instalar la aplicación en el móvil y el Chromebook.
-- **Siguiente paso propuesto**: con el visto bueno del propietario, desplegar la rama (migración 12) y hacer la primera importación real desde MyInvestor, ajustando lo que haga falta; seguir con el periodo en paralelo (1.17).
+- **Siguiente paso propuesto**: acompañar la primera importación real desde MyInvestor del propietario, ajustando lo que haga falta; seguir con el periodo en paralelo (1.17).
 - La hoja de cálculo sigue siendo la fuente de verdad hasta validar un mes en paralelo.
 
 ## Cómo retomar el trabajo en una sesión nueva
@@ -277,6 +277,7 @@ Tareas que el propietario ha decidido dejar para mucho más adelante; no se abor
 | 2026-12-03 | Plan: la 1.11 pasa a la fase 3 y la 1.16 se cancela; las notas de la 4.7 salen del plan a [myinvestor.md](myinvestor.md). |
 | 2026-12-03 | Tarea 4.7: importación desde MyInvestor contra la API de su aplicación (cliente, propuestas cruzando movimientos con dividendos y órdenes, alta de las elegidas, script de descarga para cuando pida captcha; migración 12 con `operation.external_ref` y `security.isin`). Probada con datos inventados; falta la primera importación real. |
 | 2026-12-03 | Tarea 2.7: la exportación de validación añade una solapa por cartera con la disposición de `Control cartera` y, con la hoja, «Diferencias cartera» con su incidencia conocida. Con la hoja, usa sus precios y cambios. Contra la hoja real, todas las diferencias tienen incidencia (nuevas C12, C13 y H16). |
+| 2026-12-03 | Fusionadas en `main` y desplegadas la 2.7 y la 4.7 (migración 12). El propietario corrige H16 en la hoja. |
 | 2026-12-03 | El propietario da a la columna D de la hoja de precios el formato `aaaa-mm-dd`; `hoja-precios.md` lo pide así. La lectura con barras se conserva por si se pierde el formato. Fusionado en `main` y desplegado (migración 11); el propietario comprueba que el cuadro y la selección ya muestran los precios del día. |
 
 ## Ideas para más adelante

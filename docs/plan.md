@@ -172,7 +172,7 @@ Tareas que el propietario ha decidido dejar para mucho más adelante; no se abor
 - [ ] Añadir `BMY` y `GOOGL` a la hoja de precios (H15).
 - [ ] Primera importación real desde MyInvestor (4.7), tras desplegar: si algo no cuadra, descargar lo bajado como JSON para revisarlo en la sesión.
 - [x] Cambiar en la hoja la celda C4 de `SAN` por la fórmula `=C8/C3` (H16). Hecho el 2026-12-03.
-- [ ] Poner en la aplicación el calendario de `SHELL` en dólares, con el precio en peniques (P11): el calendario lleva su propia moneda.
+- [x] Poner en la aplicación el calendario de `SHELL` en dólares (P11). Hecho el 2026-12-03.
 - [x] Corregir en la hoja la fecha de las dos filas de marzo de 2021 (H2) y la celda del ticker de las filas de la incidencia H13 ([incidencias-migracion.md](incidencias-migracion.md)); en la aplicación las corrige la sesión por la API.
 
 ## Decisiones y hallazgos que conviene recordar
@@ -278,6 +278,7 @@ Tareas que el propietario ha decidido dejar para mucho más adelante; no se abor
 | 2026-12-03 | Tarea 4.7: importación desde MyInvestor contra la API de su aplicación (cliente, propuestas cruzando movimientos con dividendos y órdenes, alta de las elegidas, script de descarga para cuando pida captcha; migración 12 con `operation.external_ref` y `security.isin`). Probada con datos inventados; falta la primera importación real. |
 | 2026-12-03 | Tarea 2.7: la exportación de validación añade una solapa por cartera con la disposición de `Control cartera` y, con la hoja, «Diferencias cartera» con su incidencia conocida. Con la hoja, usa sus precios y cambios. Contra la hoja real, todas las diferencias tienen incidencia (nuevas C12, C13 y H16). |
 | 2026-12-03 | Fusionadas en `main` y desplegadas la 2.7 y la 4.7 (migración 12). El propietario corrige H16 en la hoja. |
+| 2026-12-03 | El propietario pone el calendario de `SHELL` en dólares (P11). La exportación de `Control cartera` escribe el calendario en la moneda de la columna, como la hoja; con eso desaparece C13 y todas las diferencias con la hoja tienen incidencia. |
 | 2026-12-03 | El propietario da a la columna D de la hoja de precios el formato `aaaa-mm-dd`; `hoja-precios.md` lo pide así. La lectura con barras se conserva por si se pierde el formato. Fusionado en `main` y desplegado (migración 11); el propietario comprueba que el cuadro y la selección ya muestran los precios del día. |
 
 ## Ideas para más adelante

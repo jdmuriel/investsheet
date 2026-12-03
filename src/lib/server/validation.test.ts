@@ -21,7 +21,8 @@ function setup(): DatabaseSync {
 		INSERT INTO fx_rate (currency, date, rate, source) VALUES ('USD', '2026-06-01', 1.1, 'ecb'), ('GBP', '2026-06-01', 0.85, 'ecb');
 		INSERT INTO dividend_schedule (security_id, valid_from, currency, months_json) VALUES
 			(1, '2026-01-01', 'EUR', '[0,0,0,0,0,0.3,0,0,0,0,0,0.2]'),
-			(2, '2026-01-01', 'USD', '[0,0,0.5,0,0,0.5,0,0,0.5,0,0,0.5]');
+			(2, '2026-01-01', 'USD', '[0,0,0.5,0,0,0.5,0,0,0.5,0,0,0.5]'),
+			(3, '2026-01-01', 'USD', '[0,0,0,0.11,0,0,0,0,0,0,0,0]');
 	`);
 	const save = (fields: Record<string, string>) => {
 		const r = saveOperation(db, 1, null, fields, true);
@@ -31,7 +32,7 @@ function setup(): DatabaseSync {
 	save({ type: 'COMPRA', date: '2026-01-05', account: '1', security: '1', quantity: '100', price: '10', fees: '2' });
 	save({ type: 'COMPRA', date: '2026-01-06', account: '1', security: '2', quantity: '10', price: '100', currency: 'USD', fxRate: '1.25' });
 	save({ type: 'COMPRA', date: '2026-01-07', account: '1', security: '3', quantity: '40', price: '2', currency: 'GBP', fxRate: '0.8' });
-	save({ type: 'VENTA', date: '2026-02-07', account: '1', security: '3', quantity: '40', price: '3', currency: 'GBP', fxRate: '0.8' });
+	save({ type: 'VENTA', date: '2026-02-07', account: '1', security: '3', quantity: '30', price: '3', currency: 'GBP', fxRate: '0.8' });
 	save({ type: 'DIVIDENDOS', date: '2026-03-20', account: '1', security: '2', quantity: '10', price: '0.5', currency: 'USD', fxRate: '1.25', amount: '5', whtSource: '0.75', whtDest: '0.2' });
 	return db;
 }
@@ -59,12 +60,15 @@ describe('cuadro con la disposición de Control cartera', () => {
 		expect(at(cells, CC.schedule + 2, wdg)).toBe(0.5);
 		expect(at(cells, CC.monthly + 5, acme)).toBe(30);
 		expect(at(cells, CC.monthlyTotal, acme)).toBe(50);
-		// Cada mes se redondea al céntimo: 4 × 4,55 + 50.
-		expect(at(cells, CC.dividendGross, TOTAL_COL)).toBeCloseTo(68.2, 6);
-		// Londres va en peniques, aunque ya no haya acciones; lo cobrado y el coste siguen ahí.
+		// Cada mes se redondea al céntimo: 4 × 4,55 + 50 + 1.
+		expect(at(cells, CC.dividendGross, TOTAL_COL)).toBeCloseTo(69.2, 6);
+		// Londres va en peniques.
 		expect(at(cells, CC.currency, brit)).toBe('GBX');
 		expect(at(cells, CC.fx, brit)).toBe(85);
-		expect(at(cells, CC.shares, brit)).toBe(0);
+		expect(at(cells, CC.shares, brit)).toBe(10);
+		expect(at(cells, CC.price, brit)).toBe(250);
+		// Paga en dólares: el calendario va, como en la hoja, en la moneda de la columna (0,11 USD = 8,5 peniques).
+		expect(at(cells, CC.schedule + 3, brit)).toBeCloseTo(8.5, 6);
 		// Histórico: el cobro de marzo, en euros, y el total del mes tras las columnas.
 		const months = (cells.slice(CC.historyStart) as SheetRows).map((r) => `${r?.[1]}-${r?.[2]}`);
 		const march = CC.historyStart + months.indexOf('2026-3');
@@ -130,7 +134,7 @@ describe('disposición e incidencias', () => {
 		expect(knownIncidence(CC.cost, 'DIS', false)).toBe('C9');
 		expect(knownIncidence(CC.cost, 'KO', false)).toBeNull();
 		expect(knownIncidence(CC.yocNet, 'Total', true)).toBe('C12');
-		expect(knownIncidence(CC.schedule, 'AMS:SHELL', false)).toBe('C13');
+		expect(knownIncidence(CC.schedule, 'AMS:SHELL', false)).toBeNull();
 		expect(knownIncidence(CC.avgEur, 'BME:SAN', false)).toBe('H16');
 	});
 });

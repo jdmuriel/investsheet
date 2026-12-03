@@ -161,8 +161,11 @@ export function buildControlCartera(inputs: CcInputs): CcModel {
 			put(CC.dividendGross, col, eur(r.dividendGross));
 			put(CC.dividendNet, col, eur(r.dividendNet));
 			put(CC.dpaEur, col, r.dpaEur);
-			const scheduleUnit = r.dpaCurrency === 'GBP' ? unit : 1;
-			r.months?.forEach((m, k) => put(CC.schedule + k, col, round(m * scheduleUnit, 8)));
+			// Como en la hoja, el calendario va en la moneda de la columna (la del precio), aunque el valor pague en otra.
+			const dpaCurrency = r.dpaCurrency ?? currency;
+			const dpaFx = dpaCurrency === 'EUR' ? 1 : (inputs.fx.get(dpaCurrency) ?? null);
+			const scheduleFactor = dpaCurrency === currency ? (currency === 'GBP' ? unit : 1) : fx != null && dpaFx ? (fx * unit) / dpaFx : null;
+			if (scheduleFactor != null) r.months?.forEach((m, k) => put(CC.schedule + k, col, round(m * scheduleFactor, 8)));
 			r.monthly.forEach((m, k) => put(CC.monthly + k, col, eur(m)));
 			put(CC.monthlyTotal, col, eur(r.dividendGross));
 			put(CC.dividendWeight, col, r.dividendWeight);
@@ -271,17 +274,11 @@ export interface CcDifference {
 const TRANSFERRED = new Set(['CVS', 'DIS', 'ENG', 'MMM', 'PFE', 'SPG', 'UNA', 'SHELL']);
 const COST_ROWS = new Set<number>([CC.avgEur, CC.cost, CC.reducedCost, CC.avgLocal, CC.gain, CC.gainPct, CC.yocNet, CC.recovered]);
 
-/** Filas que dependen del calendario de dividendos de un valor. */
-const isForecastRow = (row: number) =>
-	(row >= CC.schedule && row <= CC.monthlyTotal) ||
-	([CC.yieldGross, CC.yieldNet, CC.dividendGross, CC.dividendNet, CC.dpaEur, CC.dividendWeight] as number[]).includes(row);
-
 /** Incidencia conocida que explica una diferencia, según la fila y el valor. */
 export function knownIncidence(row: number, ticker: string, total: boolean): string | null {
 	const base = ticker.split(':').pop()!.toUpperCase();
 	if (row >= CC.historyStart) return 'C11';
 	if (total && row === CC.yocNet) return 'C12';
-	if (!total && base === 'SHELL' && isForecastRow(row)) return 'C13';
 	if (!total && base === 'SAN' && row === CC.avgEur) return 'H16';
 	if (row === CC.capital || row === CC.capitalLessCash || (total && (row === CC.gain || row === CC.gainPct))) return 'C5';
 	if (row === CC.received || row === CC.recovered) return 'C6';

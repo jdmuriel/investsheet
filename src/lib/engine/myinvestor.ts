@@ -124,7 +124,7 @@ export interface Proposal {
 	type: OperationType | null;
 	/** Valor de la aplicación; `null` si no se ha encontrado. */
 	securityId: number | null;
-	/** Identificación del valor en MyInvestor, para elegirlo o recordarlo. */
+	/** Identificación del valor en MyInvestor, para elegirlo o recordarlo. `name` va normalizado (`normalizeName`). */
 	isin: string;
 	ticker: string;
 	name: string;
@@ -155,8 +155,8 @@ export interface ExistingOperation {
 }
 
 export interface ProposeContext {
-	/** Valor de la aplicación para un ISIN o ticker de MyInvestor. */
-	findSecurity: (isin: string, ticker: string) => number | null;
+	/** Valor de la aplicación para un ISIN, nombre (normalizado con `normalizeName`) o ticker de MyInvestor. */
+	findSecurity: (isin: string, ticker: string, name: string) => number | null;
 	/** Referencias externas ya importadas, con su operación. */
 	imported: Map<string, number>;
 	/** Operaciones de la cuenta sin referencia externa. */
@@ -274,8 +274,8 @@ function orderProposal(order: MiOrder, flows: MiFlow[], used: Set<string>, ctx: 
 	p.type = side === 'buy' ? 'COMPRA' : 'VENTA';
 	p.isin = isin;
 	p.ticker = ticker;
-	p.name = text(order.toolName);
-	p.securityId = ctx.findSecurity(isin, ticker);
+	p.name = normalizeName(order.toolName);
+	p.securityId = ctx.findSecurity(isin, ticker, p.name);
 	if (!(gross > 0) || !(net > 0)) {
 		p.status = 'incompleta';
 		p.notes.push('La orden no trae importes.');
@@ -331,12 +331,13 @@ function dividendProposal(flow: MiFlow, events: MiEvent[], ctx: ProposeContext, 
 	const flowDates = [date, apiDate(flow.valueDate)].filter(Boolean);
 	const matches = events.filter((e) => isDividendEvent(e) && normalizeName(e.toolDescription) === name && eventDates(e).some((ed) => flowDates.some((fd) => days(fd, ed) <= SETTLEMENT_DAYS)));
 	const event = matches.length === 1 ? matches[0] : null;
+	// El nombre del abono identifica el valor aunque no se encuentre el evento: se recuerda al importar.
+	p.name = name;
 	if (event) {
 		p.isin = text(event.isin);
 		p.ticker = text(event.ticker);
-		p.name = text(event.toolDescription);
 	}
-	p.securityId = ctx.findSecurity(p.isin, p.ticker);
+	p.securityId = ctx.findSecurity(p.isin, p.ticker, p.name);
 	const shares = dividendShares(flow.operationRef);
 	const d = event?.detail;
 	const grossPs = toNumber(d?.taxSharesMarketExpenses);

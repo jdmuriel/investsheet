@@ -28,6 +28,27 @@
 	let chosen = $state<Record<string, string>>({});
 	const needsSecurity = (type: string | null) => type === 'COMPRA' || type === 'VENTA' || Boolean(data.types.find((t) => t.type === type)?.needsSecurity);
 
+	/** Filas marcadas para importar y valor elegido en cada una, que empiezan con lo propuesto. */
+	const initialMarks = () => Object.fromEntries((data.result?.proposals ?? []).map((p) => [p.key, p.selected]));
+	const initialPicks = () => Object.fromEntries((data.result?.proposals ?? []).map((p) => [p.key, p.securityId == null ? '' : String(p.securityId)]));
+	let marks = $state<Record<string, boolean>>(initialMarks());
+	let picked = $state<Record<string, string>>(initialPicks());
+	$effect.pre(() => {
+		marks = initialMarks();
+		picked = initialPicks();
+	});
+	const selectable = $derived((data.result?.proposals ?? []).filter((p) => p.status !== 'importada'));
+	const markedCount = $derived(selectable.filter((p) => marks[p.key]).length);
+	function markAll(on: boolean) {
+		for (const p of selectable) marks[p.key] = on;
+	}
+	/** Al elegir el valor de una fila, las demás del mismo nombre que no lo tengan se rellenan igual. */
+	function pick(key: string, name: string) {
+		const value = picked[key];
+		if (!name || !value) return;
+		for (const p of data.result?.proposals ?? []) if (p.key !== key && p.name === name && !picked[p.key]) picked[p.key] = value;
+	}
+
 	const counts = $derived.by(() => {
 		const c: Record<string, number> = {};
 		for (const p of data.result?.proposals ?? []) c[p.status] = (c[p.status] ?? 0) + 1;
@@ -117,13 +138,28 @@
 		{/if}
 		<form method="POST" action="?/importar">
 			<table>
-				<thead><tr><th></th><th>Fecha</th><th>Tipo</th><th>Valor</th><th>Concepto en MyInvestor</th><th>Detalle</th><th class="num">En cuenta</th><th>Estado</th></tr></thead>
+				<thead>
+					<tr>
+						<th>
+							<input
+								type="checkbox"
+								checked={selectable.length > 0 && markedCount === selectable.length}
+								indeterminate={markedCount > 0 && markedCount < selectable.length}
+								onchange={(e) => markAll(e.currentTarget.checked)}
+								disabled={selectable.length === 0}
+								aria-label="Marcar o desmarcar todas"
+								title="Marcar o desmarcar todas"
+							/>
+						</th>
+						<th>Fecha</th><th>Tipo</th><th>Valor</th><th>Concepto en MyInvestor</th><th>Detalle</th><th class="num">En cuenta</th><th>Estado</th>
+					</tr>
+				</thead>
 				<tbody>
 					{#each r.proposals as p (p.key)}
 						{@const done = p.status === 'importada' || p.status === 'anotada'}
 						{@const type = p.type ?? chosen[p.key] ?? ''}
 						<tr class:done class:attention={p.status === 'incompleta' || p.status === 'dudosa'}>
-							<td><input type="checkbox" name="k" value={p.key} checked={p.selected} disabled={p.status === 'importada'} aria-label="Importar" /></td>
+							<td><input type="checkbox" name="k" value={p.key} bind:checked={marks[p.key]} disabled={p.status === 'importada'} aria-label="Importar" /></td>
 							<td>{date(p.date)}</td>
 							<td>
 								{#if p.type}{typeLabel(p.type)}{:else if done}—{:else}
@@ -134,12 +170,12 @@
 								{/if}
 							</td>
 							<td>
-								{#if p.securityId != null}{r.securities.find((x) => x.id === p.securityId)?.ticker}
-								{:else if needsSecurity(type) && !done}
-									<select name={`valor:${p.key}`} aria-label="Valor">
+								{#if needsSecurity(type) && !done}
+									<select name={`valor:${p.key}`} bind:value={picked[p.key]} onchange={() => pick(p.key, p.name)} aria-label="Valor">
 										<option value="">— {p.ticker || p.name || 'valor'} —</option>
 										{#each r.securities as x (x.id)}<option value={x.id}>{x.ticker}{x.name ? ` — ${x.name}` : ''}</option>{/each}
 									</select>
+								{:else if p.securityId != null}{r.securities.find((x) => x.id === p.securityId)?.ticker}
 								{/if}
 							</td>
 							<td>{p.concept}{#if p.isin}<br /><small>{p.isin}</small>{/if}</td>
@@ -154,7 +190,8 @@
 					{/each}
 				</tbody>
 			</table>
-			<p><button>Importar las marcadas</button></p>
+			<p><button disabled={markedCount === 0}>Importar las marcadas ({markedCount})</button></p>
+			<p class="hint">El valor elegido para un nombre de MyInvestor se recuerda y la próxima vez se propone solo; si no es el bueno, cámbialo antes de importar.</p>
 		</form>
 		<form method="POST" action="?/volver"><button class="link">Descargar otras fechas o cuenta</button></form>
 	</section>

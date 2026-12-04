@@ -265,11 +265,21 @@ export function suggestedFrom(db: DatabaseSync, appAccountId: number): string {
 	return last ? addDays(last, -7) : `${today().slice(0, 4)}-01-01`;
 }
 
-function findSecurity(db: DatabaseSync, isin: string, ticker: string): number | null {
+/** Valor elegido para un nombre de MyInvestor, recordado al importar (los abonos de dividendo solo traen el nombre). */
+const nameKey = (name: string) => `myinvestor.valor.${name}`;
+function rememberedSecurity(db: DatabaseSync, name: string): number | null {
+	const id = name ? Number(getSetting(db, nameKey(name))) : NaN;
+	return Number.isInteger(id) && db.prepare('SELECT 1 FROM security WHERE id = ?').get(id) ? id : null;
+}
+
+/** Valor de la aplicación: por ISIN, por el nombre recordado o por un ticker que solo tenga un valor. */
+function findSecurity(db: DatabaseSync, isin: string, ticker: string, name: string): number | null {
 	if (isin) {
 		const row = db.prepare('SELECT id FROM security WHERE isin = ?').get(isin) as { id: number } | undefined;
 		if (row) return row.id;
 	}
+	const remembered = rememberedSecurity(db, name);
+	if (remembered != null) return remembered;
 	if (ticker) {
 		const rows = db.prepare('SELECT id FROM security WHERE upper(ticker) = upper(?) OR upper(price_ticker) = upper(?)').all(ticker, ticker) as { id: number }[];
 		if (rows.length === 1) return rows[0].id;
@@ -288,7 +298,7 @@ export function proposals(db: DatabaseSync, appAccountId: number, snapshot: MiSn
 		)
 		.all(appAccountId, addDays(snapshot.from, -10), addDays(snapshot.to, 10)) as unknown as ExistingOperation[];
 	return proposeOperations(snapshot, {
-		findSecurity: (isin, ticker) => findSecurity(db, isin, ticker),
+		findSecurity: (isin, ticker, name) => findSecurity(db, isin, ticker, name),
 		imported,
 		existing,
 		fxOn: (currency, date) => fxOn(db, currency, date)?.rate ?? null
@@ -299,7 +309,7 @@ export interface ImportChoice {
 	key: string;
 	/** Tipo elegido para un movimiento no reconocido. */
 	type?: string;
-	/** Valor elegido si no se reconoció. */
+	/** Valor elegido; manda sobre el reconocido. */
 	securityId?: number | null;
 }
 export interface ImportResult {
@@ -317,7 +327,7 @@ export function importProposals(db: DatabaseSync, portfolioId: number, appAccoun
 		const choice = byKey.get(p.key);
 		if (!choice || p.status === 'importada') continue;
 		const type = p.type ?? choice.type ?? '';
-		const securityId = p.securityId ?? choice.securityId ?? null;
+		const securityId = choice.securityId ?? p.securityId ?? null;
 		const fail = (errors: string[]) => result.failed.push({ key: p.key, date: p.date, concept: p.concept, errors });
 		if (!isOperationType(type)) {
 			fail(['Falta elegir el tipo.']);
@@ -342,8 +352,9 @@ export function importProposals(db: DatabaseSync, portfolioId: number, appAccoun
 			continue;
 		}
 		result.saved++;
-		// El ISIN queda recordado en el valor, para reconocerlo la próxima vez.
+		// El ISIN queda en el valor y el nombre de MyInvestor, recordado, para reconocerlo la próxima vez.
 		if (needsSecurity && p.isin && !db.prepare('SELECT 1 FROM security WHERE isin = ?').get(p.isin)) db.prepare('UPDATE security SET isin = ? WHERE id = ? AND isin IS NULL').run(p.isin, securityId);
+		if (needsSecurity && p.name) setSetting(db, nameKey(p.name), String(securityId));
 	}
 	return result;
 }

@@ -68,6 +68,24 @@ describe('propuestas e importación', () => {
 		expect(suggestedFrom(db, 1)).toBe('2026-03-04');
 	});
 
+	it('recuerda el valor elegido para un nombre de MyInvestor y deja cambiarlo', () => {
+		// Dividendos sin evento: solo traen el nombre, y el ticker no coincide con ningún valor.
+		const flow = (reference: string, date: string) => ({ reference, operationClass: 'RENDIMIENTOS DE VALORES', operationType: 'ABONO DE DIVIDENDO', operationDate: date, concept: 'WIDGET CORP @', amount: 3, operationRef: 'WIDGET CORP @ 10 0001' });
+		const first: MiSnapshot = { ...snapshot, flows: [flow('D1', '2026-02-10')], events: [], orders: [] };
+		const [p] = proposals(db, 1, first);
+		expect(p).toMatchObject({ name: 'WIDGET CORP', securityId: null, status: 'incompleta' });
+		expect(importProposals(db, 1, 1, first, [{ key: p.key, securityId: 2 }])).toEqual({ saved: 1, failed: [] });
+		// La siguiente descarga ya lo reconoce.
+		const next: MiSnapshot = { ...first, flows: [flow('D2', '2026-05-10')] };
+		const [q] = proposals(db, 1, next);
+		expect(q.securityId).toBe(2);
+		expect(q.notes.join(' ')).not.toMatch(/Elige el valor/);
+		// Lo elegido en pantalla manda sobre lo recordado, y pasa a ser lo recordado.
+		expect(importProposals(db, 1, 1, next, [{ key: q.key, securityId: 1 }])).toEqual({ saved: 1, failed: [] });
+		expect(db.prepare("SELECT security_id AS s FROM operation WHERE external_ref = 'myinvestor:mov:D2'").get()).toEqual({ s: 1 });
+		expect(proposals(db, 1, { ...first, flows: [flow('D3', '2026-08-10')] })[0].securityId).toBe(1);
+	});
+
 	it('no importa a una cuenta de otra cartera ni sin el tipo elegido', () => {
 		expect(importProposals(db, 1, 2, snapshot, [{ key: 'myinvestor:mov:F0' }]).failed[0].errors[0]).toMatch(/cartera/);
 		expect(importProposals(db, 1, 1, snapshot, [{ key: 'myinvestor:mov:F2' }]).failed[0].errors).toEqual(['Falta elegir el tipo.']);

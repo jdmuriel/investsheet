@@ -4,8 +4,8 @@
 
 	let { data, form }: PageProps = $props();
 
-	const STATUS: Record<string, string> = { nueva: 'Nueva', revisar: 'Revisar', incompleta: 'Falta elegir', importada: 'Ya importada', anotada: 'Ya anotada', dudosa: '¿Repetida?' };
-	const COUNTED: Record<string, string> = { nueva: 'nuevos', revisar: 'para revisar', incompleta: 'por completar', importada: 'ya importados', anotada: 'ya anotados a mano', dudosa: 'quizá repetidos' };
+	const STATUS: Record<string, string> = { nueva: 'Nueva', revisar: 'Revisar', incompleta: 'Falta elegir', importada: 'Ya importada', anotada: 'Ya anotada', dudosa: '¿Repetida?', anulada: 'Anulada' };
+	const COUNTED: Record<string, string> = { nueva: 'nuevos', revisar: 'para revisar', incompleta: 'por completar', importada: 'ya importados', anotada: 'ya anotados a mano', dudosa: 'quizá repetidos', anulada: 'anulados por MyInvestor' };
 	const typeLabel = (type: string | null) => data.types.find((t) => t.type === type)?.label ?? { COMPRA: 'Compra', VENTA: 'Venta' }[type ?? ''] ?? '';
 
 	// Cuenta de la aplicación propuesta: la recordada para esa cuenta de MyInvestor o la primera de MyInvestor.
@@ -37,7 +37,8 @@
 		marks = initialMarks();
 		picked = initialPicks();
 	});
-	const selectable = $derived((data.result?.proposals ?? []).filter((p) => p.status !== 'importada'));
+	const blocked = (status: string) => status === 'importada' || status === 'anulada';
+	const selectable = $derived((data.result?.proposals ?? []).filter((p) => !blocked(p.status)));
 	const markedCount = $derived(selectable.filter((p) => marks[p.key]).length);
 	function markAll(on: boolean) {
 		for (const p of selectable) marks[p.key] = on;
@@ -156,10 +157,10 @@
 				</thead>
 				<tbody>
 					{#each r.proposals as p (p.key)}
-						{@const done = p.status === 'importada' || p.status === 'anotada'}
+						{@const done = p.status === 'importada' || p.status === 'anotada' || p.status === 'anulada'}
 						{@const type = p.type ?? chosen[p.key] ?? ''}
 						<tr class:done class:attention={p.status === 'incompleta' || p.status === 'dudosa'}>
-							<td><input type="checkbox" name="k" value={p.key} bind:checked={marks[p.key]} disabled={p.status === 'importada'} aria-label="Importar" /></td>
+							<td><input type="checkbox" name="k" value={p.key} bind:checked={marks[p.key]} disabled={blocked(p.status)} aria-label="Importar" /></td>
 							<td>{date(p.date)}</td>
 							<td>
 								{#if p.type}{typeLabel(p.type)}{:else if done}—{:else}
@@ -173,7 +174,7 @@
 								{#if needsSecurity(type) && !done}
 									<select name={`valor:${p.key}`} bind:value={picked[p.key]} onchange={() => pick(p.key, p.name)} aria-label="Valor">
 										<option value="">— {p.ticker || p.name || 'valor'} —</option>
-										{#each r.securities as x (x.id)}<option value={x.id}>{x.ticker}{x.name ? ` — ${x.name}` : ''}</option>{/each}
+										{#each r.securities as x (x.id)}<option value={String(x.id)}>{x.ticker}{x.name ? ` — ${x.name}` : ''}</option>{/each}
 									</select>
 								{:else if p.securityId != null}{r.securities.find((x) => x.id === p.securityId)?.ticker}
 								{/if}
@@ -190,7 +191,10 @@
 					{/each}
 				</tbody>
 			</table>
-			<p><button disabled={markedCount === 0}>Importar las marcadas ({markedCount})</button></p>
+			<p class="actions">
+				<button disabled={markedCount === 0}>Importar las marcadas ({markedCount})</button>
+				<button formaction="?/recalcular" title="Recuerda los valores elegidos y vuelve a calcular el desglose de los dividendos">Recalcular con los valores elegidos</button>
+			</p>
 			<p class="hint">El valor elegido para un nombre de MyInvestor se recuerda y la próxima vez se propone solo; si no es el bueno, cámbialo antes de importar.</p>
 		</form>
 		<form method="POST" action="?/volver"><button class="link">Descargar otras fechas o cuenta</button></form>
@@ -240,6 +244,11 @@
 	}
 	.error {
 		color: var(--neg);
+	}
+	.actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.6rem;
 	}
 	.ok {
 		color: var(--accent);

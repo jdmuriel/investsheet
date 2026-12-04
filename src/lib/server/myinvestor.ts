@@ -5,8 +5,9 @@
  */
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import { eventDates, isDividendEvent, proposeOperations, type ExistingOperation, type MiEvent, type MiFlow, type MiOrder, type MiSnapshot, type Proposal } from '../engine/myinvestor.ts';
+import { eventDates, isDividendEvent, proposeOperations, type DividendHint, type ExistingOperation, type MiEvent, type MiFlow, type MiOrder, type MiSnapshot, type Proposal } from '../engine/myinvestor.ts';
 import { isOperationType, typeDefinition } from '../engine/operations.ts';
+import { scheduleVersions } from './dividends.ts';
 import { fxOn, getSetting, setSetting } from './market.ts';
 import { saveOperation } from './operations.ts';
 
@@ -287,6 +288,33 @@ function findSecurity(db: DatabaseSync, isin: string, ticker: string, name: stri
 	return null;
 }
 
+/**
+ * Para estimar un dividendo sin desglose: retención en origen del valor y dividendo por acción del calendario vigente en esa
+ * fecha, del mes del cobro o, si ese mes no tiene, del anterior o el siguiente (el pago puede caer en el borde).
+ */
+function dividendHint(db: DatabaseSync, securityId: number, date: string): DividendHint | null {
+	const security = db.prepare('SELECT currency, wht_source_pct AS o FROM security WHERE id = ?').get(securityId) as { currency: string | null; o: number | null } | undefined;
+	if (!security) return null;
+	// La versión vigente en esa fecha; si el calendario empieza después (el importado de la hoja), la primera.
+	const versions = scheduleVersions(db, securityId);
+	const schedule = versions.filter((v) => v.validFrom <= date).at(-1) ?? versions[0];
+	const currency = schedule?.currency ?? security.currency;
+	if (!currency) return null;
+	const month = Number(date.slice(5, 7)) - 1;
+	const perShare = schedule ? ([month, month - 1, month + 1].map((m) => schedule.months[(m + 12) % 12] ?? 0).find((v) => v > 0) ?? null) : null;
+	return { currency, perShare, whtSource: security.o ?? 0 };
+}
+
+/** Recuerda el valor elegido en pantalla para el nombre de MyInvestor de cada propuesta. */
+export function rememberChoices(db: DatabaseSync, appAccountId: number, snapshot: MiSnapshot, choices: ImportChoice[]): void {
+	const chosen = new Map(choices.filter((c) => c.securityId != null).map((c) => [c.key, c.securityId!]));
+	if (!chosen.size) return;
+	for (const p of proposals(db, appAccountId, snapshot)) {
+		const id = chosen.get(p.key);
+		if (id != null && p.name && id !== p.securityId && db.prepare('SELECT 1 FROM security WHERE id = ?').get(id)) setSetting(db, nameKey(p.name), String(id));
+	}
+}
+
 export function proposals(db: DatabaseSync, appAccountId: number, snapshot: MiSnapshot): Proposal[] {
 	const imported = new Map((db.prepare("SELECT external_ref, id FROM operation WHERE external_ref LIKE 'myinvestor:%'").all() as { external_ref: string; id: number }[]).map((r) => [r.external_ref, r.id]));
 	const existing = db
@@ -299,6 +327,7 @@ export function proposals(db: DatabaseSync, appAccountId: number, snapshot: MiSn
 		.all(appAccountId, addDays(snapshot.from, -10), addDays(snapshot.to, 10)) as unknown as ExistingOperation[];
 	return proposeOperations(snapshot, {
 		findSecurity: (isin, ticker, name) => findSecurity(db, isin, ticker, name),
+		dividendHint: (securityId, date) => dividendHint(db, securityId, date),
 		imported,
 		existing,
 		fxOn: (currency, date) => fxOn(db, currency, date)?.rate ?? null
@@ -323,9 +352,11 @@ export function importProposals(db: DatabaseSync, portfolioId: number, appAccoun
 	if (!account || account.portfolio_id !== portfolioId) return { saved: 0, failed: [{ key: '', date: '', concept: '', errors: ['La cuenta no es de esta cartera.'] }] };
 	const byKey = new Map(choices.map((c) => [c.key, c]));
 	const result: ImportResult = { saved: 0, failed: [] };
+	// Los valores elegidos quedan recordados antes de calcular, para que los dividendos salgan con su desglose.
+	rememberChoices(db, appAccountId, snapshot, choices);
 	for (const p of proposals(db, appAccountId, snapshot)) {
 		const choice = byKey.get(p.key);
-		if (!choice || p.status === 'importada') continue;
+		if (!choice || p.status === 'importada' || p.status === 'anulada') continue;
 		const type = p.type ?? choice.type ?? '';
 		const securityId = choice.securityId ?? p.securityId ?? null;
 		const fail = (errors: string[]) => result.failed.push({ key: p.key, date: p.date, concept: p.concept, errors });
@@ -354,7 +385,6 @@ export function importProposals(db: DatabaseSync, portfolioId: number, appAccoun
 		result.saved++;
 		// El ISIN queda en el valor y el nombre de MyInvestor, recordado, para reconocerlo la próxima vez.
 		if (needsSecurity && p.isin && !db.prepare('SELECT 1 FROM security WHERE isin = ?').get(p.isin)) db.prepare('UPDATE security SET isin = ? WHERE id = ? AND isin IS NULL').run(p.isin, securityId);
-		if (needsSecurity && p.name) setSetting(db, nameKey(p.name), String(securityId));
 	}
 	return result;
 }

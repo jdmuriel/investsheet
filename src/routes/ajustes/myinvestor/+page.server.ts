@@ -9,6 +9,7 @@ import {
 	newSession,
 	proposals,
 	rememberAccount,
+	rememberChoices,
 	rememberedAccount,
 	suggestedFrom,
 	today,
@@ -71,6 +72,17 @@ export const load: PageServerLoad = ({ url, locals, cookies }) => {
 		}
 	};
 };
+
+/** Elecciones de la pantalla: de las filas marcadas o, para recalcular, de todas las que tienen valor elegido. */
+function readChoices(data: FormData, onlyMarked: boolean): ImportChoice[] {
+	const keys = onlyMarked
+		? data.getAll('k').map(String)
+		: [...data.keys()].filter((k) => k.startsWith('valor:')).map((k) => k.slice('valor:'.length));
+	return keys.map((key) => {
+		const security = String(data.get(`valor:${key}`) ?? '');
+		return { key, type: String(data.get(`tipo:${key}`) ?? '') || undefined, securityId: /^\d+$/.test(security) ? Number(security) : null };
+	});
+}
 
 export const actions: Actions = {
 	entrar: async ({ request, cookies }) => {
@@ -181,14 +193,16 @@ export const actions: Actions = {
 		const db = getDb();
 		const account = db.prepare('SELECT portfolio_id FROM account WHERE id = ?').get(s.appAccountId) as { portfolio_id: number } | undefined;
 		if (!account) return fail(400, { error: 'La cuenta ya no existe.' });
-		const data = await request.formData();
-		const choices: ImportChoice[] = data.getAll('k').map((k) => {
-			const key = String(k);
-			const security = String(data.get(`valor:${key}`) ?? '');
-			return { key, type: String(data.get(`tipo:${key}`) ?? '') || undefined, securityId: /^\d+$/.test(security) ? Number(security) : null };
-		});
+		const choices = readChoices(await request.formData(), true);
 		if (!choices.length) return fail(400, { error: 'No has marcado ninguna.' });
 		return { imported: importProposals(db, account.portfolio_id, s.appAccountId, s.snapshot, choices) };
+	},
+
+	/** Recuerda los valores elegidos y vuelve a calcular las propuestas, sin importar nada. */
+	recalcular: async ({ request, cookies }) => {
+		const s = session(cookies);
+		if (!s?.snapshot || s.appAccountId == null) return fail(400, { error: 'La sesión ha caducado: vuelve a descargar.' });
+		rememberChoices(getDb(), s.appAccountId, s.snapshot, readChoices(await request.formData(), false));
 	},
 
 	volver: async ({ cookies }) => {

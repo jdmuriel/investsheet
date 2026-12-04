@@ -21,8 +21,10 @@ export interface MiFlow {
 	concept?: string | null;
 	amount: number | string;
 	currency?: string | null;
-	/** En los dividendos: «NOMBRE @ títulos referencia». */
+	/** En los dividendos: referencia con «NOMBRE @ títulos» en medio; el concepto es «NOMBRE @ títulos». */
 	operationRef?: string | null;
+	/** En la liquidación de un depósito: intereses bruto y neto. */
+	depositSettlementDetails?: { amount?: number | string | null; grossInterestAmount?: number | string | null; netInterestAmount?: number | string | null; taxesPercentage?: number | string | null } | null;
 }
 
 /** Detalle de un evento financiero (dividendo), con importes por acción en la moneda del evento. */
@@ -35,6 +37,9 @@ export interface MiEventDetail {
 	taxSharesOriginWithholding?: number | string | null;
 	taxSharesDestinationWithholding?: number | string | null;
 	marketExpensesPercent?: number | string | null;
+	/** Porcentajes de retención (15 = 15 %). */
+	originWithholdingPercent?: number | string | null;
+	destinationWithholdingPercent?: number | string | null;
 	operationDate?: string | number | null;
 	execDate?: string | number | null;
 	valueDate?: string | number | null;
@@ -77,6 +82,7 @@ export interface MiOrder {
 	orderStatus?: string | null;
 	toolName?: string | null;
 	ticker?: string | null;
+	isin?: string | null;
 	currency?: string | null;
 	orderDate?: string | null;
 	detail?: MiOrderDetail | null;
@@ -114,7 +120,9 @@ export type ProposalStatus =
 	/** Ya está anotada a mano (misma fecha aproximada, tipo e importe). */
 	| 'anotada'
 	/** Hay una anotada parecida (mismo valor y fecha, otro importe): puede estar repetida. */
-	| 'dudosa';
+	| 'dudosa'
+	/** Cobro anulado por MyInvestor junto con su anulación: no se anota. */
+	| 'anulada';
 
 export interface Proposal {
 	/** Referencia externa única, que se guarda en la operación para no importarla dos veces. */
@@ -154,9 +162,44 @@ export interface ExistingOperation {
 	cash: Cents;
 }
 
+export interface DividendHint {
+	currency: string;
+	perShare: number | null;
+	whtSource: number;
+}
+
+/** Retenciones que aplica MyInvestor (fracciones): en origen, por valor si hay eventos suyos; en destino, una sola. */
+interface MiRates {
+	origin: Map<string, number>;
+	dest: number;
+}
+/** Retención en destino si ningún evento la trae. */
+const DEFAULT_DEST_RATE = 0.19;
+
+function withholdingRates(events: MiEvent[]): MiRates {
+	const origin = new Map<string, number>();
+	const dest: number[] = [];
+	for (const e of events) {
+		const o = e.detail?.originWithholdingPercent;
+		const d = e.detail?.destinationWithholdingPercent;
+		if (o != null && o !== '' && Number.isFinite(toNumber(o))) origin.set(normalizeName(e.toolDescription), toNumber(o) / 100);
+		if (d != null && d !== '' && toNumber(d) > 0) dest.push(Math.round(toNumber(d) * 100) / 10000);
+	}
+	const counts = new Map<number, number>();
+	for (const d of dest) counts.set(d, (counts.get(d) ?? 0) + 1);
+	const common = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
+	return { origin, dest: common ?? DEFAULT_DEST_RATE };
+}
+
 export interface ProposeContext {
 	/** Valor de la aplicación para un ISIN, nombre (normalizado con `normalizeName`) o ticker de MyInvestor. */
 	findSecurity: (isin: string, ticker: string, name: string) => number | null;
+	/**
+	 * Lo que sabe la aplicación del dividendo de un valor en una fecha, para estimar el desglose cuando MyInvestor no
+	 * lo da: moneda y dividendo por acción del calendario (ese mes o uno al lado; `null` si no hay) y retención en
+	 * origen del valor (fracción). La de destino no sirve: la aplicación la guarda como la aplican otros brókeres.
+	 */
+	dividendHint?: (securityId: number, date: string) => DividendHint | null;
 	/** Referencias externas ya importadas, con su operación. */
 	imported: Map<string, number>;
 	/** Operaciones de la cuenta sin referencia externa. */
@@ -174,6 +217,7 @@ const FX_TOLERANCE = 0.015;
 
 const DIVIDEND_CLASS = 'RENDIMIENTOS DE VALORES';
 const INTEREST_CLASS = 'LIQUIDACION INTERESES CUENTA';
+const DEPOSIT_CLASS = 'MOVIMIENTOS DEPOSITOS';
 
 // ——— Utilidades ———
 
@@ -195,8 +239,14 @@ const cents = (value: number) => Math.round(value * 100);
 const days = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 86_400_000;
 const text = (value: string | null | undefined) => (value ?? '').trim();
 /** Nombre normalizado para comparar el concepto de un movimiento con el nombre de un evento. */
+/** Nombre del valor en un concepto de MyInvestor: «ANUL. NOMBRE @ 3» → «NOMBRE». */
 export function normalizeName(value: string | null | undefined): string {
-	return text(value).replace(/@\s*$/, '').replace(/\s+/g, ' ').trim().toUpperCase();
+	return text(value)
+		.replace(/^\s*ANUL\.\s*/i, '')
+		.replace(/@.*$/, '')
+		.replace(/\s+/g, ' ')
+		.trim()
+		.toUpperCase();
 }
 /** Número para un campo de formulario: con punto, sin separador de miles. */
 function field(value: number, decimals = 2): string {
@@ -205,9 +255,9 @@ function field(value: number, decimals = 2): string {
 const money = (c: Cents) => field(c / 100);
 const show = (c: Cents) => eur(c);
 
-/** Títulos de un dividendo, del final de `operationRef`: «NOMBRE @ 21 0001» → 21. */
-export function dividendShares(operationRef: string | null | undefined): number | null {
-	const m = /@\s+([0-9]+(?:[.,][0-9]+)?)\s+[0-9]+\s*$/.exec(text(operationRef));
+/** Títulos de un dividendo, tras la arroba del concepto («NOMBRE @ 21») o de la referencia («NOMBRE @ 21 0001»). */
+export function dividendShares(value: string | null | undefined): number | null {
+	const m = /@\s*([0-9]+(?:[.,][0-9]+)?)(?:\s+[0-9]+)?\s*$/.exec(text(value));
 	return m ? Number(m[1].replace(',', '.')) : null;
 }
 
@@ -268,8 +318,8 @@ function orderProposal(order: MiOrder, flows: MiFlow[], used: Set<string>, ctx: 
 	const gross = cents(toNumber(d.grossAmountOperationCurrency));
 	const net = cents(toNumber(d.netAmountCurrency));
 	const price = toNumber(d.priceCurrency);
-	const isin = text(d.instrumentIsin);
-	const ticker = text(order.ticker);
+	const isin = text(d.instrumentIsin) || text(order.isin);
+	const ticker = bareTicker(order.ticker);
 	const p = base(`myinvestor:orden:${order.id}`, date, text(order.toolName), 0);
 	p.type = side === 'buy' ? 'COMPRA' : 'VENTA';
 	p.isin = isin;
@@ -321,7 +371,23 @@ function orderProposal(order: MiOrder, flows: MiFlow[], used: Set<string>, ctx: 
 	return p;
 }
 
-function dividendProposal(flow: MiFlow, events: MiEvent[], ctx: ProposeContext, accountCurrency: string): Proposal {
+/** Ticker de MyInvestor sin el mercado: «PEP US» → «PEP». */
+const bareTicker = (value: string | null | undefined) => text(value).split(/\s+/)[0] ?? '';
+
+type KnownSecurities = Map<string, { isin: string; ticker: string }>;
+/** Nombre → ISIN y ticker, de todos los eventos y órdenes descargados (aunque no sean del cobro que se busca). */
+function knownSecurities(snapshot: MiSnapshot): KnownSecurities {
+	const known: KnownSecurities = new Map();
+	const add = (name: string | null | undefined, isin: string | null | undefined, ticker: string | null | undefined) => {
+		const key = normalizeName(name);
+		if (key && text(isin) && !known.has(key)) known.set(key, { isin: text(isin), ticker: bareTicker(ticker) });
+	};
+	for (const e of snapshot.events) add(e.toolDescription, e.isin, e.ticker);
+	for (const o of snapshot.orders) add(o.toolName, o.detail?.instrumentIsin ?? o.isin, o.ticker);
+	return known;
+}
+
+function dividendProposal(flow: MiFlow, events: MiEvent[], known: KnownSecurities, rates: MiRates, ctx: ProposeContext, accountCurrency: string): Proposal {
 	const date = apiDate(flow.operationDate);
 	const net = cents(toNumber(flow.amount));
 	const p = base(flowKey(flow), date, text(flow.concept), net);
@@ -335,15 +401,22 @@ function dividendProposal(flow: MiFlow, events: MiEvent[], ctx: ProposeContext, 
 	p.name = name;
 	if (event) {
 		p.isin = text(event.isin);
-		p.ticker = text(event.ticker);
+		p.ticker = bareTicker(event.ticker);
+	} else if (known.has(name)) {
+		p.isin = known.get(name)!.isin;
+		p.ticker = known.get(name)!.ticker;
 	}
 	p.securityId = ctx.findSecurity(p.isin, p.ticker, p.name);
-	const shares = dividendShares(flow.operationRef);
+	const shares = dividendShares(flow.concept) ?? dividendShares(flow.operationRef);
 	const d = event?.detail;
 	const grossPs = toNumber(d?.taxSharesMarketExpenses);
 	const originPs = toNumber(d?.taxSharesOriginWithholding ?? 0);
 	const destPs = toNumber(d?.taxSharesDestinationWithholding ?? 0);
 	if (!event || !d || !shares || !(grossPs > 0) || !(originPs >= 0) || !(destPs >= 0)) {
+		// MyInvestor solo da el desglose de los dividendos recientes: el resto se estima con lo que sabe la aplicación.
+		const hint = shares && p.securityId != null && matches.length <= 1 ? (ctx.dividendHint?.(p.securityId, date) ?? null) : null;
+		const originRate = rates.origin.get(name) ?? hint?.whtSource ?? 0;
+		if (shares && hint && estimateDividend(p, net, shares, hint.currency, hint.perShare, originRate, rates.dest, ctx, accountCurrency)) return p;
 		// Sin desglose: se propone el neto como bruto, para completarlo a mano.
 		p.status = 'incompleta';
 		p.notes.push(
@@ -392,6 +465,88 @@ function dividendProposal(flow: MiFlow, events: MiEvent[], ctx: ProposeContext, 
 	p.fields = fields;
 	p.detail = `${num(shares)} × ${unitPrice(grossPs)} ${currency}; bruto ${show(gross)}; retención origen ${show(origin)}, destino ${show(dest)}${fields.fxRate ? `; cambio ${rate(Number(fields.fxRate))}` : ''}`;
 	return p;
+}
+
+/** Margen entre el dividendo por acción del calendario y el que sale del neto, para darlo por bueno. */
+const HINT_TOLERANCE = 0.03;
+
+/**
+ * Desglose estimado de un dividendo sin detalle en MyInvestor, a partir del neto abonado, el dividendo por acción del
+ * calendario y las retenciones. MyInvestor aplica la retención en destino sobre el bruto menos la de origen (así
+ * sale en los eventos que sí trae). El neto queda siempre exacto: en euros, lo que no cuadra se ajusta en la
+ * retención en destino; en divisa, en el cambio.
+ */
+function estimateDividend(p: Proposal, net: Cents, shares: number, hintCurrency: string, hintPerShare: number | null, originRate: number, destRate: number, ctx: ProposeContext, accountCurrency: string): boolean {
+	const currency = hintCurrency.toUpperCase();
+	const keep = (1 - originRate) * (1 - destRate);
+	if (!(keep > 0) || !(net > 0)) return false;
+	const ecb = currency === accountCurrency ? 1 : ctx.fxOn(currency, p.date);
+	if (!ecb) return false;
+	// Dividendo por acción que sale del neto (con el cambio del BCE si va en divisa).
+	const implied = Math.round((((net / 100 / keep) * ecb) / shares) * 10000) / 10000;
+	const calendar = hintPerShare != null && hintPerShare > 0 && Math.abs(hintPerShare / implied - 1) <= HINT_TOLERANCE ? hintPerShare : null;
+	type Try = { perShare: number; gross: Cents; origin: Cents; dest: Cents; fxRate: number | null; fees: Cents; problem: string | null };
+	const attempt = (perShare: number): Try => {
+		const gross = cents(perShare * shares);
+		const origin = Math.round(gross * originRate);
+		const expected = Math.round((gross - origin) * destRate);
+		if (currency === accountCurrency) {
+			// En euros, lo que no cuadra con el neto se ajusta en la retención en destino.
+			const dest = gross - origin - net;
+			const problem = dest < 0 || Math.abs(dest - expected) > 2 ? `Las retenciones no cuadran con el neto abonado: retención en destino de ${show(dest)} en lugar de ${show(expected)}.` : null;
+			return { perShare, gross, origin, dest, fxRate: null, fees: 0, problem };
+		}
+		// En divisa, el cambio se ajusta para que el neto cuadre.
+		const fit = fitFxRate(gross, origin + expected, net);
+		const problem = Math.abs(fit.rate / ecb - 1) > FX_TOLERANCE ? `El cambio deducido (${rate(fit.rate)}) se aleja del BCE (${rate(ecb)}): revisar el dividendo por acción.` : null;
+		return { perShare, gross, origin, dest: expected, fxRate: fit.rate, fees: fit.fees, problem };
+	};
+	// Manda el dividendo del calendario si cuadra; si no, el que sale del neto.
+	const tries = [calendar, implied].filter((v): v is number => v != null).map(attempt);
+	const chosen = tries.find((t) => !t.problem) ?? tries[0];
+	if (chosen.dest < 0) return false;
+	const fromCalendar = chosen.perShare === calendar;
+	const fields: RawInput = { quantity: field(shares, 6), price: field(chosen.perShare, 6), currency };
+	if (chosen.fxRate != null) fields.fxRate = field(chosen.fxRate, 9);
+	Object.assign(fields, { amount: money(chosen.gross), whtSource: money(chosen.origin), whtDest: money(chosen.dest), cashTotal: money(net) });
+	p.fields = fields;
+	p.status = 'revisar';
+	const rates = `retenciones del ${pctText(originRate)} en origen y ${pctText(destRate)} en destino`;
+	p.notes.unshift(
+		fromCalendar
+			? `MyInvestor no da el desglose de este cobro: calculado con el dividendo del calendario y ${rates}.`
+			: `MyInvestor no da el desglose de este cobro: calculado con ${rates}${hintPerShare ? `; el calendario dice ${unitPrice(hintPerShare)} ${currency} por acción` : ''}.`
+	);
+	if (chosen.problem) p.notes.push(chosen.problem);
+	if (chosen.fees > 2) p.notes.push(`Quedan ${show(chosen.fees)} ${accountCurrency} de diferencia, que irán a gastos.`);
+	p.detail = `${num(shares)} × ${unitPrice(chosen.perShare)} ${currency}; bruto ${show(chosen.gross)}; retención origen ${show(chosen.origin)}, destino ${show(chosen.dest)}${fields.fxRate ? `; cambio ${rate(Number(fields.fxRate))}` : ''}`;
+	return true;
+}
+
+const pctText = (fraction: number) => `${String(Math.round(fraction * 10000) / 100).replace('.', ',')} %`;
+
+const isDeposit = (f: MiFlow) => text(f.operationClass).toUpperCase() === DEPOSIT_CLASS;
+
+/**
+ * Vencimiento de un depósito con su liquidación: un abono con el capital y los intereses netos. Se parte en los
+ * intereses (con el bruto y la retención de la liquidación) y el capital, que hay que decidir cómo anotar.
+ */
+function depositMaturity(flow: MiFlow, accountCurrency: string): Proposal[] | null {
+	const d = flow.depositSettlementDetails;
+	const principal = cents(toNumber(d?.amount));
+	const gross = cents(toNumber(d?.grossInterestAmount));
+	const total = cents(toNumber(flow.amount));
+	const netInterest = total - principal;
+	if (!d || !(principal > 0) || !(gross > 0) || !(netInterest > 0) || netInterest > gross) return null;
+	const date = apiDate(flow.operationDate);
+	const interest = base(`${flowKey(flow)}:intereses`, date, text(flow.concept), netInterest);
+	interest.type = 'INTERESES';
+	interest.flowRefs.push(flow.reference);
+	interest.fields = { currency: accountCurrency, amount: money(gross), whtDest: money(gross - netInterest) };
+	interest.detail = `intereses del depósito: bruto ${show(gross)}; retención ${show(gross - netInterest)}`;
+	const back = otherProposal({ ...flow, amount: principal / 100 }, accountCurrency);
+	back.notes = [`Capital devuelto por el depósito (el abono de ${show(total)} incluye ${show(netInterest)} de intereses netos): elige cómo anotarlo.`];
+	return [interest, back];
 }
 
 const isInterest = (f: MiFlow) => text(f.operationClass) === INTEREST_CLASS || /INTERESES/i.test(text(f.operationType)) || (/INTERES/i.test(text(f.concept)) && !/RETEN/i.test(text(f.concept)));
@@ -443,6 +598,39 @@ function otherProposal(flow: MiFlow, accountCurrency: string): Proposal {
 	return p;
 }
 
+const isCancellation = (f: MiFlow) => /^\s*ANUL\./i.test(text(f.concept)) && toNumber(f.amount) < 0;
+/** Parte de la referencia anterior al nombre, que comparten el abono y su anulación. */
+const refPrefix = (f: MiFlow) => text(f.operationRef).slice(0, Math.max(0, text(f.operationRef).indexOf(normalizeName(f.concept).split(' ')[0])));
+
+/**
+ * Anulaciones de MyInvestor («ANUL. NOMBRE @ 3»): se emparejan con el abono que anulan (mismo nombre e importe,
+ * hasta 15 días antes, y si puede ser la misma referencia) y los dos quedan fuera, en una sola propuesta.
+ */
+function cancellations(flows: MiFlow[]): Proposal[] {
+	const result: Proposal[] = [];
+	const taken = new Set<string>();
+	for (const cancel of flows.filter(isCancellation)) {
+		const date = apiDate(cancel.operationDate);
+		const name = normalizeName(cancel.concept);
+		const amount = -cents(toNumber(cancel.amount));
+		const candidates = flows.filter(
+			(f) => f !== cancel && !taken.has(f.reference) && !isCancellation(f) && cents(toNumber(f.amount)) === amount && normalizeName(f.concept) === name && apiDate(f.operationDate) <= date && days(apiDate(f.operationDate), date) <= 15
+		);
+		const prefix = refPrefix(cancel);
+		const original = candidates.find((f) => prefix && refPrefix(f) === prefix) ?? candidates.sort((a, b) => apiDate(b.operationDate).localeCompare(apiDate(a.operationDate)))[0];
+		if (!original) continue;
+		taken.add(original.reference);
+		const p = base(flowKey(cancel), date, text(cancel.concept), 0);
+		p.status = 'anulada';
+		p.name = name;
+		p.flowRefs.push(cancel.reference, original.reference);
+		p.notes.push(`Anula el abono del ${apiDate(original.operationDate).split('-').reverse().join('/')} (${show(amount)}): ninguno de los dos se anota.`);
+		p.detail = 'Abono y anulación';
+		result.push(p);
+	}
+	return result;
+}
+
 /** Marca lo ya importado o tecleado a mano. Cada operación anotada solo explica una propuesta. */
 function markExisting(proposals: Proposal[], ctx: ProposeContext): void {
 	const taken = new Set<number>();
@@ -473,7 +661,13 @@ export function proposeOperations(snapshot: MiSnapshot, ctx: ProposeContext): Pr
 	const accountCurrency = text(snapshot.account.currency).toUpperCase() || 'EUR';
 	const flows = snapshot.flows.filter((f) => f.reference && toNumber(f.amount) !== 0 && apiDate(f.operationDate));
 	const used = new Set<string>();
+	const known = knownSecurities(snapshot);
+	const rates = withholdingRates(snapshot.events);
 	const proposals: Proposal[] = [];
+	for (const p of cancellations(flows)) {
+		for (const ref of p.flowRefs) used.add(ref);
+		proposals.push(p);
+	}
 	for (const order of snapshot.orders) {
 		const p = orderProposal(order, flows, used, ctx, accountCurrency);
 		if (p) proposals.push(p);
@@ -484,7 +678,13 @@ export function proposeOperations(snapshot: MiSnapshot, ctx: ProposeContext): Pr
 		const kind = text(flow.operationType).toUpperCase();
 		if (amount > 0 && (text(flow.operationClass) === DIVIDEND_CLASS || /DIVIDENDO/.test(kind))) {
 			used.add(flow.reference);
-			proposals.push(dividendProposal(flow, snapshot.events, ctx, accountCurrency));
+			proposals.push(dividendProposal(flow, snapshot.events, known, rates, ctx, accountCurrency));
+		} else if (amount > 0 && isDeposit(flow)) {
+			const parts = depositMaturity(flow, accountCurrency);
+			if (parts) {
+				used.add(flow.reference);
+				proposals.push(...parts);
+			}
 		} else if (amount > 0 && isInterest(flow)) {
 			used.add(flow.reference);
 			proposals.push(interestProposal(flow, flows, used, accountCurrency));
@@ -507,5 +707,6 @@ export function proposeOperations(snapshot: MiSnapshot, ctx: ProposeContext): Pr
 
 /** Se marca para importar por defecto: lo nuevo y lo que solo pide un vistazo. */
 export function selectedByDefault(p: Proposal): boolean {
+	// (`anulada`, `importada`, `anotada`, `dudosa` e `incompleta` quedan sin marcar.)
 	return p.status === 'nueva' || p.status === 'revisar';
 }

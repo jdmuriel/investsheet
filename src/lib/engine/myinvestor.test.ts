@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { apiDate, dividendShares, fitFxRate, proposeOperations, selectedByDefault, type MiSnapshot, type ProposeContext } from './myinvestor.ts';
+import { apiDate, dividendShares, fitFxRate, normalizeName, proposeOperations, selectedByDefault, type MiSnapshot, type ProposeContext } from './myinvestor.ts';
 
 // Todos los datos de estas pruebas son inventados.
 const SECURITIES: Record<string, number> = { ES0000000001: 1, US0000000002: 2 };
@@ -32,7 +32,14 @@ describe('utilidades', () => {
 		expect(apiDate(Date.UTC(2026, 1, 9, 12))).toBe('2026-02-09');
 		expect(apiDate('')).toBe('');
 	});
-	it('saca los títulos del final de la referencia del dividendo', () => {
+	it('saca el nombre del concepto, sin títulos ni anulación', () => {
+		expect(normalizeName('ACME SA @ 20')).toBe('ACME SA');
+		expect(normalizeName('ANUL. ACME  SA @ 20')).toBe('ACME SA');
+		expect(normalizeName('acme sa @')).toBe('ACME SA');
+	});
+	it('saca los títulos del concepto o del final de la referencia del dividendo', () => {
+		expect(dividendShares('ACME SA @ 20')).toBe(20);
+		expect(dividendShares('0000000011ACME SA @ 20            12345678900001')).toBe(20);
 		expect(dividendShares('ACME SA @ 20 0001')).toBe(20);
 		expect(dividendShares('ACME SA @ 2.5 0001')).toBe(2.5);
 		expect(dividendShares('ACME SA')).toBeNull();
@@ -85,6 +92,74 @@ describe('dividendos', () => {
 	it('absorbe en la retención en destino un céntimo de redondeo a favor', () => {
 		const [p] = proposeOperations(snapshot({ flows: [{ ...acmeDividend.flow, amount: 8.11 }], events: [acmeDividend.event] }), context());
 		expect(p.fields).toMatchObject({ amount: '10', whtDest: '1.89', cashTotal: '8.11' });
+	});
+});
+
+describe('dividendos con el formato de MyInvestor', () => {
+	// Como llegan: el concepto con los títulos y la referencia de ancho fijo con el nombre en medio.
+	const credit = (reference: string, date: string, name: string, shares: number, amount: number) => ({
+		reference,
+		operationClass: 'RENDIMIENTOS DE VALORES',
+		operationType: 'ABONO DE DIVIDENDO',
+		operationDate: `${date}T00:00:00.000Z`,
+		concept: `${name} @ ${shares}`,
+		amount,
+		operationRef: `00000000110000${reference}${name} @ ${shares}          99990000${date.replaceAll('-', '')}0`
+	});
+	const widgetEvent = (date: string, gross: number) => ({
+		eventId: `E-${date}`,
+		eventType: 'DE',
+		isin: 'US0000000002',
+		ticker: 'WDG US',
+		toolDescription: 'WIDGET INC',
+		operationDate: `${date}T00:00:00Z`,
+		detail: { eventCurrency: 'USD', taxSharesMarketExpenses: gross, taxSharesOriginWithholding: gross * 0.15, taxSharesDestinationWithholding: gross * 0.85 * 0.19, originWithholdingPercent: 15, destinationWithholdingPercent: 19 }
+	});
+	const hints = (perShare: number | null) => ({ dividendHint: () => ({ currency: 'USD', perShare, whtSource: 0.15 }), fxOn: () => 1.1 });
+
+	it('cruza con el evento aunque el concepto lleve los títulos, y el ticker va sin mercado', () => {
+		// 3 × 0,60 = 1,80 USD; − 0,27 en origen; − 0,29 (19 % de 1,53) en destino = 1,24 USD ≈ 1,13 EUR.
+		const [p] = proposeOperations(snapshot({ flows: [credit('R1', '2026-11-27', 'WIDGET INC', 3, 1.13)], events: [widgetEvent('2026-11-27', 0.6)] }), context());
+		expect(p).toMatchObject({ type: 'DIVIDENDOS', securityId: 2, ticker: 'WDG', status: 'nueva' });
+		expect(p.fields).toMatchObject({ quantity: '3', price: '0.6', amount: '1.8', whtSource: '0.27', whtDest: '0.29', cashTotal: '1.13' });
+	});
+
+	it('sin evento del cobro, el valor sale de otro evento y el desglose del calendario y las retenciones de MyInvestor', () => {
+		const snap = snapshot({ flows: [credit('R2', '2026-03-02', 'WIDGET INC', 3, 1.13)], events: [widgetEvent('2026-11-27', 0.6)] });
+		const [p] = proposeOperations(snap, context(hints(0.6)));
+		expect(p).toMatchObject({ securityId: 2, isin: 'US0000000002', ticker: 'WDG', status: 'revisar' });
+		expect(p.fields).toMatchObject({ quantity: '3', price: '0.6', currency: 'USD', amount: '1.8', whtSource: '0.27', whtDest: '0.29', cashTotal: '1.13' });
+		expect(Number(p.fields.fxRate)).toBeCloseTo(1.24 / 1.13, 6);
+		expect(p.notes[0]).toMatch(/calendario y retenciones del 15 % en origen y 19 % en destino/);
+		expect(selectedByDefault(p)).toBe(true);
+	});
+
+	it('si el calendario no cuadra con el neto, el dividendo por acción sale del neto', () => {
+		const [p] = proposeOperations(snapshot({ flows: [credit('R3', '2026-03-02', 'WIDGET INC', 3, 1.13)], events: [widgetEvent('2026-11-27', 0.6)] }), context(hints(0.8)));
+		expect(p.status).toBe('revisar');
+		expect(Number(p.fields.price)).toBeCloseTo(0.6, 2);
+		expect(p.notes[0]).toMatch(/el calendario dice 0,80 USD por acción/);
+	});
+
+	it('en euros, lo que no cuadra va a la retención en destino', () => {
+		const eurHint = { dividendHint: () => ({ currency: 'EUR', perShare: 0.5, whtSource: 0 }) };
+		// 20 × 0,50 = 10; 19 % = 1,90; neto 8,11: un céntimo menos de retención.
+		const [p] = proposeOperations(snapshot({ flows: [credit('R4', '2026-02-10', 'ACME SA', 20, 8.11)], events: [{ ...acmeDividend.event, operationDate: '2026-11-01', detail: null }] }), context(eurHint));
+		expect(p).toMatchObject({ securityId: 1, status: 'revisar' });
+		expect(p.fields).toMatchObject({ price: '0.5', amount: '10', whtSource: '0', whtDest: '1.89', cashTotal: '8.11' });
+	});
+
+	it('un abono anulado y su anulación quedan fuera juntos', () => {
+		const original = credit('R5', '2026-05-29', 'WIDGET INC', 3, 1.08);
+		const cancel = { ...credit('R6', '2026-06-01', 'WIDGET INC', 3, -1.08), concept: 'ANUL. WIDGET INC @ 3', operationRef: original.operationRef.replace('WIDGET', 'ANUL. WIDGET') };
+		const again = credit('R7', '2026-06-01', 'WIDGET INC', 3, 1.1);
+		const result = proposeOperations(snapshot({ flows: [original, cancel, again] }), context());
+		expect(result.map((p) => [p.key, p.status, p.cash])).toEqual([
+			['myinvestor:mov:R7', 'incompleta', 110],
+			['myinvestor:mov:R6', 'anulada', 0]
+		]);
+		expect(result[1].flowRefs).toEqual(['R6', 'R5']);
+		expect(selectedByDefault(result[1])).toBe(false);
 	});
 });
 
@@ -145,6 +220,22 @@ describe('movimientos de la cuenta', () => {
 		const [a, b] = proposeOperations(snapshot({ flows }), context());
 		expect(a).toMatchObject({ type: 'APORTACION', cash: 5000, fields: { amount: '50' }, status: 'nueva' });
 		expect(b).toMatchObject({ type: null, status: 'incompleta' });
+	});
+});
+
+describe('depósitos', () => {
+	it('el vencimiento se parte en intereses con su retención y capital devuelto', () => {
+		const flows = [
+			{ reference: 'P1', operationClass: 'MOVIMIENTOS DEPOSITOS', operationType: 'CARGO P/DEPOSITO', operationDate: '2026-06-09', concept: 'APERTURA DEP.: 01', amount: -1000 },
+			{ reference: 'P2', operationClass: 'MOVIMIENTOS DEPOSITOS', operationType: 'ABONO LIQUIDAC DEPO', operationDate: '2026-09-09', concept: 'INTERESES DEP.: 01', amount: 1004.05, depositSettlementDetails: { amount: 1000, grossInterestAmount: 5, netInterestAmount: 4.05, taxesPercentage: 19 } }
+		];
+		const result = proposeOperations(snapshot({ flows }), context());
+		expect(result.map((p) => [p.key, p.type, p.cash, p.status])).toEqual([
+			['myinvestor:mov:P1', null, -100000, 'incompleta'],
+			['myinvestor:mov:P2', null, 100000, 'incompleta'],
+			['myinvestor:mov:P2:intereses', 'INTERESES', 405, 'nueva']
+		]);
+		expect(result[2].fields).toEqual({ currency: 'EUR', amount: '5', whtDest: '0.95' });
 	});
 });
 

@@ -86,6 +86,23 @@ describe('propuestas e importación', () => {
 		expect(proposals(db, 1, { ...first, flows: [flow('D3', '2026-08-10')] })[0].securityId).toBe(1);
 	});
 
+	it('un dividendo sin evento se importa con el desglose del calendario y la retención en origen del valor', () => {
+		db.exec(`
+			UPDATE security SET wht_source_pct = 0.15, wht_dest_pct = 0.04 WHERE id = 2;
+			INSERT INTO dividend_schedule (security_id, valid_from, currency, months_json) VALUES (2, '2026-11-01', 'USD', '[0,0,0.6,0,0,0.6,0,0,0.6,0,0,0.6]');
+			INSERT INTO fx_rate (currency, date, rate, source) VALUES ('USD', '2026-03-01', 1.1, 'ecb');
+		`);
+		// 3 × 0,60 = 1,80 USD, 15 % en origen y 19 % de lo que queda en destino (la regla de MyInvestor, no el 4 % del valor).
+		const credit = { reference: 'W1', operationClass: 'RENDIMIENTOS DE VALORES', operationType: 'ABONO DE DIVIDENDO', operationDate: '2026-03-02', concept: 'WIDGET INC @ 3', amount: 1.13 };
+		const snap: MiSnapshot = { ...snapshot, flows: [credit], events: [], orders: [] };
+		const [p] = proposals(db, 1, snap);
+		expect(p).toMatchObject({ securityId: null, status: 'incompleta' });
+		// Se elige el valor en pantalla: al importar se recuerda y se calcula el desglose (el calendario empieza después: vale el primero).
+		expect(importProposals(db, 1, 1, snap, [{ key: p.key, securityId: 2 }])).toEqual({ saved: 1, failed: [] });
+		const op = db.prepare("SELECT input_json AS j FROM operation WHERE external_ref = 'myinvestor:mov:W1'").get() as { j: string };
+		expect(JSON.parse(op.j)).toMatchObject({ quantity: '3', price: '0.6', currency: 'USD', amount: '1.8', whtSource: '0.27', whtDest: '0.29', cashTotal: '1.13' });
+	});
+
 	it('no importa a una cuenta de otra cartera ni sin el tipo elegido', () => {
 		expect(importProposals(db, 1, 2, snapshot, [{ key: 'myinvestor:mov:F0' }]).failed[0].errors[0]).toMatch(/cartera/);
 		expect(importProposals(db, 1, 1, snapshot, [{ key: 'myinvestor:mov:F2' }]).failed[0].errors).toEqual(['Falta elegir el tipo.']);

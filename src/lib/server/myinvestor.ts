@@ -315,6 +315,18 @@ export function rememberChoices(db: DatabaseSync, appAccountId: number, snapshot
 	}
 }
 
+/** Cuenta de los depósitos: de la misma cartera y moneda, con «DEP» en el código o «depósito» en el nombre. */
+function depositAccount(db: DatabaseSync, appAccountId: number): number | null {
+	const rows = db
+		.prepare(
+			`SELECT d.id, d.code, d.name FROM account d JOIN account a ON a.id = ?
+			 WHERE d.portfolio_id = a.portfolio_id AND d.currency = a.currency AND d.id <> a.id`
+		)
+		.all(appAccountId) as { id: number; code: string; name: string | null }[];
+	const found = rows.filter((r) => /DEP/i.test(r.code) || /dep[oó]sito/i.test(r.name ?? ''));
+	return found.length === 1 ? found[0].id : null;
+}
+
 export function proposals(db: DatabaseSync, appAccountId: number, snapshot: MiSnapshot): Proposal[] {
 	const imported = new Map((db.prepare("SELECT external_ref, id FROM operation WHERE external_ref LIKE 'myinvestor:%'").all() as { external_ref: string; id: number }[]).map((r) => [r.external_ref, r.id]));
 	const existing = db
@@ -328,6 +340,8 @@ export function proposals(db: DatabaseSync, appAccountId: number, snapshot: MiSn
 	return proposeOperations(snapshot, {
 		findSecurity: (isin, ticker, name) => findSecurity(db, isin, ticker, name),
 		dividendHint: (securityId, date) => dividendHint(db, securityId, date),
+		accountId: appAccountId,
+		depositAccountId: depositAccount(db, appAccountId),
 		imported,
 		existing,
 		fxOn: (currency, date) => fxOn(db, currency, date)?.rate ?? null
@@ -373,9 +387,10 @@ export function importProposals(db: DatabaseSync, portfolioId: number, appAccoun
 			...p.fields,
 			type,
 			date: p.date,
-			account: String(appAccountId),
+			// El traspaso de vuelta de un depósito sale de la cuenta de depósitos: la cuenta viene en la propuesta.
+			account: p.fields.account ?? String(appAccountId),
 			security: needsSecurity ? String(securityId) : '',
-			notes: `MyInvestor: ${p.concept}`.trim()
+			notes: [`MyInvestor: ${p.concept}`.trim(), p.memo].filter(Boolean).join('. ')
 		};
 		const saved = saveOperation(db, portfolioId, null, raw, { confirmed: true, source: 'myinvestor', externalRef: p.key });
 		if (!saved.ok) {

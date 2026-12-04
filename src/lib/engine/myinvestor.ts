@@ -144,6 +144,8 @@ export interface Proposal {
 	fields: RawInput;
 	/** Resumen legible: «21 × 0,50 EUR; bruto 10,50; retenciones 2,00». */
 	detail: string;
+	/** Texto que se añade a las notas de la operación, p. ej. si el desglose es calculado. */
+	memo: string;
 	status: ProposalStatus;
 	notes: string[];
 	/** Operación ya importada o anotada con la que coincide. */
@@ -200,6 +202,9 @@ export interface ProposeContext {
 	 * origen del valor (fracción). La de destino no sirve: la aplicación la guarda como la aplican otros brókeres.
 	 */
 	dividendHint?: (securityId: number, date: string) => DividendHint | null;
+	/** Cuenta de la aplicación a la que se importa y la de sus depósitos (traspasos de apertura y vencimiento). */
+	accountId?: number | null;
+	depositAccountId?: number | null;
 	/** Referencias externas ya importadas, con su operación. */
 	imported: Map<string, number>;
 	/** Operaciones de la cuenta sin referencia externa. */
@@ -289,7 +294,7 @@ function flowKey(flow: MiFlow) {
 }
 
 function base(key: string, date: string, concept: string, cash: Cents): Proposal {
-	return { key, date, type: null, securityId: null, isin: '', ticker: '', name: '', concept, cash, fields: {}, detail: '', status: 'nueva', notes: [], matchId: null, flowRefs: [] };
+	return { key, date, type: null, securityId: null, isin: '', ticker: '', name: '', concept, cash, fields: {}, detail: '', memo: '', status: 'nueva', notes: [], matchId: null, flowRefs: [] };
 }
 
 /** Evento de dividendo (`DE`). */
@@ -517,6 +522,7 @@ function estimateDividend(p: Proposal, net: Cents, shares: number, hintCurrency:
 			? `MyInvestor no da el desglose de este cobro: calculado con el dividendo del calendario y ${rates}.`
 			: `MyInvestor no da el desglose de este cobro: calculado con ${rates}${hintPerShare ? `; el calendario dice ${unitPrice(hintPerShare)} ${currency} por acción` : ''}.`
 	);
+	p.memo = fromCalendar ? 'Desglose calculado a partir del calendario de dividendos.' : 'Desglose calculado a partir del neto abonado y las retenciones de MyInvestor.';
 	if (chosen.problem) p.notes.push(chosen.problem);
 	if (chosen.fees > 2) p.notes.push(`Quedan ${show(chosen.fees)} ${accountCurrency} de diferencia, que irán a gastos.`);
 	p.detail = `${num(shares)} × ${unitPrice(chosen.perShare)} ${currency}; bruto ${show(chosen.gross)}; retención origen ${show(chosen.origin)}, destino ${show(chosen.dest)}${fields.fxRate ? `; cambio ${rate(Number(fields.fxRate))}` : ''}`;
@@ -527,49 +533,96 @@ const pctText = (fraction: number) => `${String(Math.round(fraction * 10000) / 1
 
 const isDeposit = (f: MiFlow) => text(f.operationClass).toUpperCase() === DEPOSIT_CLASS;
 
+/** Número del depósito, al final del concepto: «APERTURA DEP.: 0000123» o «INTERESES DEP.: 0000123». */
+const depositNumber = (f: MiFlow) => /(\d{4,})\s*$/.exec(text(f.concept))?.[1] ?? '';
+
 /**
- * Vencimiento de un depósito con su liquidación: un abono con el capital y los intereses netos. Se parte en los
- * intereses (con el bruto y la retención de la liquidación) y el capital, que hay que decidir cómo anotar.
+ * Bruto de unos intereses de los que solo se sabe el neto: el que, menos su retención redondeada al céntimo, da el
+ * neto exacto.
  */
-function depositMaturity(flow: MiFlow, accountCurrency: string): Proposal[] | null {
-	const d = flow.depositSettlementDetails;
-	const principal = cents(toNumber(d?.amount));
-	const gross = cents(toNumber(d?.grossInterestAmount));
+export function grossFromNet(net: Cents, rate: number): Cents {
+	const guess = Math.round(net / (1 - rate));
+	for (const delta of [0, 1, -1, 2, -2, 3, -3]) if (guess + delta - Math.round((guess + delta) * rate) === net) return guess + delta;
+	return guess;
+}
+
+/** Traspaso entre la cuenta importada y la de depósitos. `out`: apertura (sale de la cuenta); si no, devolución. */
+function depositTransfer(key: string, flow: MiFlow, amount: Cents, out: boolean, ctx: ProposeContext, note: string): Proposal {
+	const p = base(key, apiDate(flow.operationDate), text(flow.concept), out ? -amount : amount);
+	p.flowRefs.push(flow.reference);
+	p.detail = `${out ? 'apertura' : 'devolución del capital'} del depósito ${depositNumber(flow)}`.trim();
+	if (ctx.depositAccountId == null || ctx.accountId == null) {
+		p.status = 'incompleta';
+		p.fields = { amount: money(amount) };
+		p.notes.push(`${note} Para anotarlo como traspaso, crea en la cartera una cuenta para los depósitos (con «DEP» en el código o «depósito» en el nombre); si no, elige el tipo.`);
+		return p;
+	}
+	p.type = 'TRASPASO';
+	const [from, to] = out ? [ctx.accountId, ctx.depositAccountId] : [ctx.depositAccountId, ctx.accountId];
+	p.fields = { account: String(from), toAccount: String(to), amount: money(amount) };
+	return p;
+}
+
+/**
+ * Movimientos de depósitos. La apertura es un traspaso a la cuenta de depósitos. El vencimiento es un abono con el
+ * capital y los intereses netos: se parte en el traspaso de vuelta del capital y los intereses (con el bruto de la
+ * liquidación o, si no viene, calculado con la retención de MyInvestor). El capital sale de la liquidación o de la
+ * apertura del mismo depósito, si está en la descarga.
+ */
+function depositProposals(flow: MiFlow, flows: MiFlow[], ctx: ProposeContext, destRate: number, accountCurrency: string): Proposal[] | null {
 	const total = cents(toNumber(flow.amount));
+	if (total < 0) return [depositTransfer(flowKey(flow), flow, -total, true, ctx, 'Apertura de un depósito.')];
+	const d = flow.depositSettlementDetails;
+	const number = depositNumber(flow);
+	const opening = number ? flows.find((f) => f !== flow && isDeposit(f) && toNumber(f.amount) < 0 && depositNumber(f) === number) : undefined;
+	const principal = cents(toNumber(d?.amount)) || (opening ? -cents(toNumber(opening.amount)) : 0);
 	const netInterest = total - principal;
-	if (!d || !(principal > 0) || !(gross > 0) || !(netInterest > 0) || netInterest > gross) return null;
+	if (!(principal > 0) || netInterest < 0) return null;
+	const back = depositTransfer(flowKey(flow), flow, principal, false, ctx, `Capital devuelto por el depósito (el abono de ${show(total)} incluye ${show(netInterest)} de intereses netos).`);
+	if (netInterest === 0) return [back];
 	const date = apiDate(flow.operationDate);
 	const interest = base(`${flowKey(flow)}:intereses`, date, text(flow.concept), netInterest);
 	interest.type = 'INTERESES';
 	interest.flowRefs.push(flow.reference);
+	let gross = cents(toNumber(d?.grossInterestAmount));
+	if (!(gross >= netInterest)) {
+		gross = grossFromNet(netInterest, destRate);
+		interest.status = 'revisar';
+		interest.notes.push(`La liquidación no trae el bruto: retención calculada del ${pctText(destRate)}.`);
+		interest.memo = `Retención calculada (${pctText(destRate)}).`;
+	}
 	interest.fields = { currency: accountCurrency, amount: money(gross), whtDest: money(gross - netInterest) };
 	interest.detail = `intereses del depósito: bruto ${show(gross)}; retención ${show(gross - netInterest)}`;
-	const back = otherProposal({ ...flow, amount: principal / 100 }, accountCurrency);
-	back.notes = [`Capital devuelto por el depósito (el abono de ${show(total)} incluye ${show(netInterest)} de intereses netos): elige cómo anotarlo.`];
-	return [interest, back];
+	return [back, interest];
 }
 
 const isInterest = (f: MiFlow) => text(f.operationClass) === INTEREST_CLASS || /INTERESES/i.test(text(f.operationType)) || (/INTERES/i.test(text(f.concept)) && !/RETEN/i.test(text(f.concept)));
 const isInterestTax = (f: MiFlow) => text(f.operationType).toUpperCase() === 'RETE.LIQUIDA' || /RETENC/i.test(text(f.concept)) || /RETENC/i.test(text(f.operationType));
 
-function interestProposal(flow: MiFlow, flows: MiFlow[], used: Set<string>, accountCurrency: string): Proposal {
+function interestProposal(flow: MiFlow, flows: MiFlow[], used: Set<string>, destRate: number, accountCurrency: string): Proposal {
 	const date = apiDate(flow.operationDate);
-	const gross = cents(toNumber(flow.amount));
-	const p = base(flowKey(flow), date, text(flow.concept), gross);
+	const credited = cents(toNumber(flow.amount));
+	const p = base(flowKey(flow), date, text(flow.concept), credited);
 	p.type = 'INTERESES';
 	p.flowRefs.push(flow.reference);
 	// La retención llega como un cargo aparte del mismo día.
 	const tax = flows.find((f) => !used.has(f.reference) && f !== flow && isInterestTax(f) && toNumber(f.amount) < 0 && days(apiDate(f.operationDate), date) <= 1);
-	let withheld = 0;
 	if (tax) {
+		// Lo abonado es el bruto y la retención se carga aparte.
 		used.add(tax.reference);
 		p.flowRefs.push(tax.reference);
-		withheld = -cents(toNumber(tax.amount));
-		p.cash = gross - withheld;
-	} else if (text(flow.operationType).toUpperCase() === 'LIQUIDAC. INTERESES') p.notes.push('Liquidación antigua: el importe ya es neto de retención.');
-	else p.notes.push('No se ha encontrado la retención: revisar si la hay.');
-	p.fields = { currency: accountCurrency, amount: money(gross), whtDest: money(withheld) };
-	p.detail = `bruto ${show(gross)}; retención ${show(withheld)}`;
+		const withheld = -cents(toNumber(tax.amount));
+		p.cash = credited - withheld;
+		p.fields = { currency: accountCurrency, amount: money(credited), whtDest: money(withheld) };
+		p.detail = `bruto ${show(credited)}; retención ${show(withheld)}`;
+	} else {
+		// Sin cargo de retención aparte, lo abonado ya es neto: el bruto se calcula con la retención de MyInvestor.
+		const gross = grossFromNet(credited, destRate);
+		p.fields = { currency: accountCurrency, amount: money(gross), whtDest: money(gross - credited) };
+		p.detail = `bruto ${show(gross)}; retención ${show(gross - credited)}`;
+		p.notes.push(`Lo abonado es neto: retención calculada del ${pctText(destRate)}.`);
+		p.memo = `Retención calculada (${pctText(destRate)}).`;
+	}
 	if (p.notes.length) p.status = 'revisar';
 	return p;
 }
@@ -679,15 +732,15 @@ export function proposeOperations(snapshot: MiSnapshot, ctx: ProposeContext): Pr
 		if (amount > 0 && (text(flow.operationClass) === DIVIDEND_CLASS || /DIVIDENDO/.test(kind))) {
 			used.add(flow.reference);
 			proposals.push(dividendProposal(flow, snapshot.events, known, rates, ctx, accountCurrency));
-		} else if (amount > 0 && isDeposit(flow)) {
-			const parts = depositMaturity(flow, accountCurrency);
+		} else if (isDeposit(flow)) {
+			const parts = depositProposals(flow, flows, ctx, rates.dest, accountCurrency);
 			if (parts) {
 				used.add(flow.reference);
 				proposals.push(...parts);
 			}
 		} else if (amount > 0 && isInterest(flow)) {
 			used.add(flow.reference);
-			proposals.push(interestProposal(flow, flows, used, accountCurrency));
+			proposals.push(interestProposal(flow, flows, used, rates.dest, accountCurrency));
 		}
 	}
 	for (const flow of flows) {

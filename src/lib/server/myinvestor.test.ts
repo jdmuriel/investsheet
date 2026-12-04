@@ -101,6 +101,30 @@ describe('propuestas e importación', () => {
 		expect(importProposals(db, 1, 1, snap, [{ key: p.key, securityId: 2 }])).toEqual({ saved: 1, failed: [] });
 		const op = db.prepare("SELECT input_json AS j FROM operation WHERE external_ref = 'myinvestor:mov:W1'").get() as { j: string };
 		expect(JSON.parse(op.j)).toMatchObject({ quantity: '3', price: '0.6', currency: 'USD', amount: '1.8', whtSource: '0.27', whtDest: '0.29', cashTotal: '1.13' });
+		expect(db.prepare("SELECT notes FROM operation WHERE external_ref = 'myinvestor:mov:W1'").get()).toEqual({ notes: 'MyInvestor: WIDGET INC @ 3. Desglose calculado a partir del calendario de dividendos.' });
+	});
+
+	it('los depósitos van como traspasos a la cuenta de depósitos de la cartera, y las notas dicen lo calculado', () => {
+		db.exec("INSERT INTO account (id, portfolio_id, code, name, currency) VALUES (4, 1, 'MIDEP', 'Depósito MyInvestor', 'EUR')");
+		const flows = [
+			{ reference: 'P1', operationClass: 'MOVIMIENTOS DEPOSITOS', operationType: 'CARGO P/DEPOSITO', operationDate: '2026-03-02', concept: 'APERTURA DEP.: 000011', amount: -100 },
+			{ reference: 'P2', operationClass: 'MOVIMIENTOS DEPOSITOS', operationType: 'ABONO LIQUIDAC DEPO', operationDate: '2026-06-02', concept: 'INTERESES DEP.: 000011', amount: 100.81 }
+		];
+		const snap: MiSnapshot = { ...snapshot, flows: [snapshot.flows[0], ...flows], events: [], orders: [] };
+		const list = proposals(db, 1, snap);
+		expect(list.map((p) => [p.type, p.status])).toEqual([
+			['APORTACION', 'nueva'],
+			['TRASPASO', 'nueva'],
+			['TRASPASO', 'nueva'],
+			['INTERESES', 'revisar']
+		]);
+		expect(importProposals(db, 1, 1, snap, list.map((p) => ({ key: p.key })))).toEqual({ saved: 4, failed: [] });
+		const balances = db.prepare('SELECT account_id AS a, sum(amount) AS s FROM cash_leg GROUP BY account_id ORDER BY account_id').all();
+		expect(balances).toEqual([
+			{ a: 1, s: 20000 + 81 },
+			{ a: 4, s: 0 }
+		]);
+		expect(db.prepare("SELECT notes FROM operation WHERE type = 'INTERESES'").get()).toEqual({ notes: 'MyInvestor: INTERESES DEP.: 000011. Retención calculada (19 %).' });
 	});
 
 	it('no importa a una cuenta de otra cartera ni sin el tipo elegido', () => {

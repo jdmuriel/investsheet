@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { apiDate, dividendShares, fitFxRate, normalizeName, proposeOperations, selectedByDefault, type MiSnapshot, type ProposeContext } from './myinvestor.ts';
+import { apiDate, dividendShares, fitFxRate, grossFromNet, normalizeName, proposeOperations, selectedByDefault, type MiSnapshot, type ProposeContext } from './myinvestor.ts';
 
 // Todos los datos de estas pruebas son inventados.
 const SECURITIES: Record<string, number> = { ES0000000001: 1, US0000000002: 2 };
@@ -223,7 +223,34 @@ describe('movimientos de la cuenta', () => {
 	});
 });
 
+describe('intereses de la cuenta', () => {
+	it('lo abonado es neto: el bruto sale con la retención de MyInvestor, que da el neto exacto', () => {
+		expect(grossFromNet(81, 0.19)).toBe(100);
+		const g = grossFromNet(1234, 0.19);
+		expect(g - Math.round(g * 0.19)).toBe(1234);
+		const flow = { reference: 'L1', operationClass: 'LIQUIDACION INTERESES CUENTA', operationType: 'LIQUIDAC. INTERESES', operationDate: '2026-03-09', concept: 'PERIODO 08/02/2026 08/03/2026', amount: 0.81 };
+		const [p] = proposeOperations(snapshot({ flows: [flow] }), context());
+		expect(p).toMatchObject({ type: 'INTERESES', cash: 81, status: 'revisar', fields: { amount: '1', whtDest: '0.19' }, memo: 'Retención calculada (19 %).' });
+	});
+});
+
 describe('depósitos', () => {
+	const flows = [
+		{ reference: 'P1', operationClass: 'MOVIMIENTOS DEPOSITOS', operationType: 'CARGO P/DEPOSITO', operationDate: '2026-06-09', concept: 'APERTURA DEP.:  000011', amount: -1000 },
+		{ reference: 'P2', operationClass: 'MOVIMIENTOS DEPOSITOS', operationType: 'ABONO LIQUIDAC DEPO', operationDate: '2026-09-09', concept: 'INTERESES DEP.: 000011', amount: 1004.05 }
+	];
+	it('con cuenta de depósitos, apertura y devolución son traspasos y los intereses se calculan si no hay liquidación', () => {
+		const result = proposeOperations(snapshot({ flows }), context({ accountId: 7, depositAccountId: 8 }));
+		expect(result.map((p) => [p.key, p.type, p.cash, p.status])).toEqual([
+			['myinvestor:mov:P1', 'TRASPASO', -100000, 'nueva'],
+			['myinvestor:mov:P2', 'TRASPASO', 100000, 'nueva'],
+			['myinvestor:mov:P2:intereses', 'INTERESES', 405, 'revisar']
+		]);
+		expect(result[0].fields).toEqual({ account: '7', toAccount: '8', amount: '1000' });
+		expect(result[1].fields).toEqual({ account: '8', toAccount: '7', amount: '1000' });
+		expect(result[2].fields).toEqual({ currency: 'EUR', amount: '5', whtDest: '0.95' });
+	});
+
 	it('el vencimiento se parte en intereses con su retención y capital devuelto', () => {
 		const flows = [
 			{ reference: 'P1', operationClass: 'MOVIMIENTOS DEPOSITOS', operationType: 'CARGO P/DEPOSITO', operationDate: '2026-06-09', concept: 'APERTURA DEP.: 01', amount: -1000 },

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { DatabaseSync } from 'node:sqlite';
-import { apiDelete, apiDeleteSecurity, apiDividendChanges, apiIndex, apiPatchDividendChange, apiPatchSecurity, apiOperation, apiOperations, apiSave, apiSecurities, apiState, findPortfolio } from './api.ts';
+import { apiCreateAccount, apiDelete, apiDeleteSecurity, apiDividendChanges, apiIndex, apiPatchDividendChange, apiPatchSecurity, apiOperation, apiOperations, apiSave, apiSecurities, apiState, findPortfolio } from './api.ts';
 import { apiTokenValid } from './auth.ts';
 import { openDatabase } from './db.ts';
 
@@ -80,6 +80,13 @@ describe('consultas', () => {
 });
 
 describe('escritura', () => {
+	it('alta de una cuenta en una cartera', () => {
+		expect(apiCreateAccount(db, 2, { code: 'dep-1', name: 'Depósito', currency: 'EUR' })).toEqual({ status: 201, body: { saved: true, code: 'DEP-1', name: 'Depósito', currency: 'EUR' } });
+		expect(apiCreateAccount(db, 2, { code: 'DEP-1', name: 'Otra', currency: 'EUR' }).body).toMatchObject({ errors: ['Ya hay una cuenta «DEP-1» en esta cartera.'] });
+		expect(apiCreateAccount(db, 2, { code: 'X', currency: 'EUR', saldo: '1' }).status).toBe(422);
+		expect(apiCreateAccount(db, 1, { code: 'DEP-1', currency: 'EUR' }).status).toBe(201);
+	});
+
 	it('alta con códigos y tickers, y saldo resultante', () => {
 		const id = seed();
 		const row = db.prepare('SELECT type, source, account_id, security_id, purchase_eur, fees_eur FROM operation WHERE id = ?').get(id);

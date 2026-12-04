@@ -27,6 +27,7 @@ fly secrets set API_TOKEN="$(openssl rand -hex 32)" --app investsheet
 | `DELETE /api/v1/valores/{ticker}?confirm=1` | Borra un valor que no usa ninguna operación, con sus precios y dividendos previstos. Un valor con historia no se borra: se marca inactivo. |
 | `GET /api/v1/carteras/{cartera}/estado?fecha=AAAA-MM-DD` | Saldos por cuenta, capital, resultado del año, posiciones (acciones, coste, coste reducido, precio medio) y métricas anuales, a una fecha o al final del registro. |
 | `GET /api/v1/carteras/{cartera}/operaciones` | Operaciones filtradas por `desde`, `hasta`, `tipo`, `valor`, `cuenta` y `texto`; `limite` (50 por defecto, 500 como máximo) devuelve las más recientes. |
+| `POST /api/v1/carteras/{cartera}/cuentas` | Da de alta una cuenta: `code` (hasta 12 letras, cifras o guiones), `name`, `currency` (`EUR`, `USD`, `GBP`) y, si se quiere, `broker`. |
 | `POST /api/v1/carteras/{cartera}/operaciones` | Alta de una operación. |
 | `GET /api/v1/operaciones/{id}` | Una operación, con los campos tecleados (`fields`) y sus efectos. |
 | `PUT /api/v1/operaciones/{id}` | Sustituye una operación; se envían todos sus campos (los de `fields`, cambiando lo que haga falta). |

@@ -9,7 +9,7 @@ import type { RawInput } from '../engine/form.ts';
 import { OPERATION_TYPES, type BuiltOperation } from '../engine/operations.ts';
 import { MICRO } from '../engine/types.ts';
 import { listChanges, updateChangeCurrency } from './dividends.ts';
-import { deleteSecurity, listSecurityRecords, saveSecurity, securityFields } from './masters.ts';
+import { deleteSecurity, listSecurityRecords, saveAccount, saveSecurity, securityFields } from './masters.ts';
 import { deleteOperation, getOperation, saveOperation, type SubmitResult } from './operations.ts';
 import { listAccounts, listSecurities, loadOperations, type Account, type OperationRow } from './store.ts';
 
@@ -53,6 +53,7 @@ export function apiIndex(db: DatabaseSync): ApiResponse {
 			'GET /api/v1/carteras/{cartera}/estado?fecha=AAAA-MM-DD': 'Saldos, capital, resultado del año, posiciones y métricas anuales a una fecha (por defecto, hoy).',
 			'GET /api/v1/carteras/{cartera}/operaciones?desde=&hasta=&tipo=&valor=&cuenta=&texto=&limite=': 'Operaciones que cumplen los filtros; las más recientes si hay más que el límite (50 por defecto).',
 			'POST /api/v1/carteras/{cartera}/operaciones': 'Da de alta una operación.',
+			'POST /api/v1/carteras/{cartera}/cuentas': 'Da de alta una cuenta: code (hasta 12 letras, cifras o guiones), name, currency (EUR, USD, GBP) y, si se quiere, broker.',
 			'GET /api/v1/operaciones/{id}': 'Una operación con sus campos y efectos.',
 			'PUT /api/v1/operaciones/{id}': 'Sustituye una operación: hay que enviar todos sus campos.',
 			'DELETE /api/v1/operaciones/{id}?confirm=1': 'Borra una operación.'
@@ -104,6 +105,25 @@ export function apiPatchSecurity(db: DatabaseSync, ticker: string, body: unknown
 	const result = saveSecurity(db, record.id, fields);
 	if (!result.ok) return problem(422, 'Los datos del valor no son válidos.', { errors: result.errors });
 	return ok({ saved: true, ...(apiSecurities(db).body as { ticker: string }[]).find((s) => s.ticker === record.ticker) });
+}
+
+const ACCOUNT_FIELDS = ['code', 'name', 'currency', 'broker'];
+
+/** Alta de una cuenta en una cartera. */
+export function apiCreateAccount(db: DatabaseSync, portfolioId: number, body: unknown): ApiResponse {
+	if (body == null || typeof body !== 'object' || Array.isArray(body)) return problem(422, 'El cuerpo debe ser un objeto JSON.', { errors: [] });
+	const fields: Record<string, string> = {};
+	const errors: string[] = [];
+	for (const [key, value] of Object.entries(body)) {
+		if (!ACCOUNT_FIELDS.includes(key)) errors.push(`Campo desconocido: «${key}».`);
+		else if (value != null && typeof value !== 'string') errors.push(`El campo «${key}» debe ser texto.`);
+		else fields[key] = value ?? '';
+	}
+	if (errors.length) return problem(422, 'Los datos de la cuenta no son válidos.', { errors });
+	const result = saveAccount(db, portfolioId, null, fields);
+	if (!result.ok) return problem(422, 'Los datos de la cuenta no son válidos.', { errors: result.errors });
+	const account = listAccounts(portfolioId, db).find((a) => a.id === result.id)!;
+	return { status: 201, body: { saved: true, code: account.code, name: account.name, currency: account.currency } };
 }
 
 export function apiDeleteSecurity(db: DatabaseSync, ticker: string, confirmed: boolean): ApiResponse {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { apiDate, dividendShares, fitFxRate, grossFromNet, normalizeName, proposeOperations, selectedByDefault, type MiSnapshot, type ProposeContext } from './myinvestor.ts';
+import { apiDate, dividendBreakdown, dividendShares, fitFxRate, grossFromNet, normalizeName, proposeOperations, selectedByDefault, type MiSnapshot, type ProposeContext } from './myinvestor.ts';
 
 // Todos los datos de estas pruebas son inventados.
 const SECURITIES: Record<string, number> = { ES0000000001: 1, US0000000002: 2 };
@@ -139,6 +139,37 @@ describe('dividendos con el formato de MyInvestor', () => {
 		expect(p.status).toBe('revisar');
 		expect(Number(p.fields.price)).toBeCloseTo(0.6, 2);
 		expect(p.notes[0]).toMatch(/el calendario dice 0,80 USD por acción/);
+	});
+
+	it('manda el dividendo por acción de otro cobro anotado del mismo valor, aunque el calendario diga otro', () => {
+		const recorded = { dividendHint: () => ({ currency: 'USD', perShare: 0.8, whtSource: 0.15, recorded: { perShare: 0.61, date: '2026-03-03' } }), fxOn: () => 1.1 };
+		const [p] = proposeOperations(snapshot({ flows: [credit('R8', '2026-03-02', 'WIDGET INC', 3, 1.13)], events: [widgetEvent('2026-11-27', 0.6)] }), context(recorded));
+		expect(p.fields).toMatchObject({ price: '0.61', amount: '1.83' });
+		expect(p.estimate).toMatchObject({ perShare: 0.61, source: 'anotado', currency: 'USD', shares: 3, net: 113 });
+		expect(p.notes[0]).toMatch(/cobro anotado el 03\/03\/2026 y retenciones .*; el calendario dice 0,80 USD por acción/);
+		expect(p.memo).toMatch(/otro cobro anotado/);
+	});
+
+	it('el dividendo por acción indicado en la pantalla manda, y el cambio se ajusta al neto', () => {
+		const given = { ...hints(0.6), perShare: (key: string) => (key === 'myinvestor:mov:R9' ? 0.62 : null) };
+		const [p] = proposeOperations(snapshot({ flows: [credit('R9', '2026-03-02', 'WIDGET INC', 3, 1.13)], events: [widgetEvent('2026-11-27', 0.6)] }), context(given));
+		expect(p.estimate).toMatchObject({ perShare: 0.62, source: 'indicado' });
+		// 1,86 − 0,28 − 0,30 = 1,28 USD por 1,13 EUR.
+		expect(p.fields).toMatchObject({ price: '0.62', amount: '1.86', whtSource: '0.28', whtDest: '0.3', cashTotal: '1.13' });
+		expect(Number(p.fields.fxRate)).toBeCloseTo(1.28 / 1.13, 6);
+		expect(p.memo).toBe('Dividendo por acción indicado al importar; retenciones calculadas.');
+		expect(p.notes[0]).toMatch(/calculado con el dividendo por acción indicado .*; el calendario dice 0,60 USD por acción/);
+	});
+
+	it('el desglose para un dividendo por acción redondea el bruto sin el error de la coma flotante', () => {
+		const estimate = { shares: 3, net: 60, currency: 'USD', accountCurrency: 'EUR', originRate: 0.15, destRate: 0.19, ecb: 1.17 };
+		// 3 × 0,345 = 1,035 → 1,04 (en coma flotante sale 103,4999… céntimos).
+		const b = dividendBreakdown(estimate, 0.345);
+		expect(b.fields).toMatchObject({ price: '0.345', amount: '1.04', whtSource: '0.16', whtDest: '0.17', cashTotal: '0.6' });
+		expect(Number(b.fields.fxRate)).toBeCloseTo(0.71 / 0.6, 6);
+		expect(b.problem).toBeNull();
+		expect(dividendBreakdown(estimate, 0.5).problem).toMatch(/se aleja del BCE/);
+		expect(dividendBreakdown({ ...estimate, currency: 'EUR' }, 0.2).impossible).toBe(true);
 	});
 
 	it('en euros, lo que no cuadra va a la retención en destino', () => {

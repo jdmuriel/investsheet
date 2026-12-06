@@ -104,6 +104,28 @@ describe('propuestas e importación', () => {
 		expect(db.prepare("SELECT notes FROM operation WHERE external_ref = 'myinvestor:mov:W1'").get()).toEqual({ notes: 'MyInvestor: WIDGET INC @ 3. Desglose calculado a partir del calendario de dividendos.' });
 	});
 
+	it('un dividendo sin evento toma el dividendo por acción de otro cobro del mismo valor en otra cuenta, o el indicado', () => {
+		db.exec(`
+			UPDATE security SET wht_source_pct = 0.15 WHERE id = 2;
+			INSERT INTO account (id, portfolio_id, code, name, currency) VALUES (3, 1, 'OTRO', 'Otro bróker', 'EUR');
+			INSERT INTO dividend_schedule (security_id, valid_from, currency, months_json) VALUES (2, '2026-01-01', 'USD', '[0,0,0.7,0,0,0.7,0,0,0.7,0,0,0.7]');
+			INSERT INTO fx_rate (currency, date, rate, source) VALUES ('USD', '2026-03-01', 1.1, 'ecb');
+			INSERT INTO operation (id, portfolio_id, date, seq, type, account_id, security_id, quantity, price, currency, amount_local, notes) VALUES
+				(50, 1, '2026-03-04', 1, 'DIVIDENDOS', 3, 2, 10, 0.61, 'USD', 610, NULL),
+				(51, 1, '2026-03-02', 1, 'DIVIDENDOS', 3, 2, 10, 0.65, 'USD', 650, 'Desglose calculado a partir del calendario de dividendos.');
+		`);
+		const credit = { reference: 'W2', operationClass: 'RENDIMIENTOS DE VALORES', operationType: 'ABONO DE DIVIDENDO', operationDate: '2026-03-02', concept: 'WIDGET INC @ 3', amount: 1.13 };
+		const snap: MiSnapshot = { ...snapshot, flows: [credit], events: [], orders: [] };
+		db.exec("INSERT INTO setting (key, value) VALUES ('myinvestor.valor.WIDGET INC', '2')");
+		const [p] = proposals(db, 1, snap);
+		// El calculado no cuenta; el de la otra cuenta, sí.
+		expect(p.estimate).toMatchObject({ perShare: 0.61, source: 'anotado' });
+		expect(proposals(db, 1, snap, { [p.key]: 0.62 })[0].fields.price).toBe('0.62');
+		expect(importProposals(db, 1, 1, snap, [{ key: p.key, perShare: 0.62 }])).toEqual({ saved: 1, failed: [] });
+		const op = db.prepare("SELECT price, notes FROM operation WHERE external_ref = 'myinvestor:mov:W2'").get();
+		expect(op).toEqual({ price: 0.62, notes: 'MyInvestor: WIDGET INC @ 3. Dividendo por acción indicado al importar; retenciones calculadas.' });
+	});
+
 	it('los depósitos van como traspasos a la cuenta de depósitos de la cartera, y las notas dicen lo calculado', () => {
 		db.exec("INSERT INTO account (id, portfolio_id, code, name, currency) VALUES (4, 1, 'MIDEP', 'Depósito MyInvestor', 'EUR')");
 		const flows = [

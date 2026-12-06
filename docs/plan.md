@@ -149,6 +149,11 @@ Lista de cambios tras usar la aplicación. **Toda hecha y desplegada el 2026-11-
 - [x] **M2.4** Recordar si las «Métricas anuales y objetivos» se dejaron abiertas o cerradas (cookie `metricas`, un año; sin ella, cerradas solo en móvil). 🟢
 - [x] **M2.5** Listado más compacto: la misma letra pequeña en todas las columnas, menos separación, descripción y tipo más cortos (completos al pasar el ratón), fecha con el año en dos cifras, cambio con cuatro decimales, «Imp. €» y códigos de cuenta en las cabeceras. A 1.500 px de ancho cabe entero con «Últimos movimientos». 🟢
 
+## Mejoras pedidas por el propietario (2026-12-06)
+
+- [x] **M3.1** Todas las fechas que se teclean, como año-mes-día: el campo de fecha del navegador salía como mes/día/año. Componente `DateInput` (diseño §6) en el alta y edición de movimientos, conciliación, cambios de dividendo, cierre de la selección, Ajustes y MyInvestor. 🟢
+- [x] **M3.2** MyInvestor: en los dividendos sin evento, el dividendo por acción propuesto se puede cambiar, con el desglose recalculado al teclear; y se propone primero el de otro cobro del mismo valor anotado en la aplicación (el calendario es el de hoy, no el de la fecha del cobro). 🟡
+
 ## Aplazado
 
 Tareas que el propietario ha decidido dejar para mucho más adelante; no se abordan sin que lo pida.
@@ -285,6 +290,7 @@ Tareas que el propietario ha decidido dejar para mucho más adelante; no se abor
 | 2026-12-04 | MyInvestor, decisiones del propietario: intereses de la cuenta con la retención del 19 % calculada; depósitos como traspasos a una cuenta de depósitos de la cartera (apertura y devolución del capital, con los intereses aparte); los dividendos calculados lo dicen en sus notas. `myinvestor.md` describe ahora qué trae la descarga y cómo se trata cada movimiento. API: alta de cuentas (`POST /api/v1/carteras/{cartera}/cuentas`). |
 | 2026-12-04 | Desplegado; creada por la API la cuenta `DEPMYINV` («Depósito Myinv», EUR) en las dos carteras secundarias, para los depósitos de MyInvestor. El propietario borra el dividendo importado sin retenciones para reimportarlo. |
 | 2026-12-03 | El propietario da a la columna D de la hoja de precios el formato `aaaa-mm-dd`; `hoja-precios.md` lo pide así. La lectura con barras se conserva por si se pierde el formato. Fusionado en `main` y desplegado (migración 11); el propietario comprueba que el cuadro y la selección ya muestran los precios del día. |
+| 2026-12-06 | M3.1: las fechas se teclean siempre como año-mes-día con el componente `DateInput` (campo de texto con guiones automáticos, validación y botón de calendario), porque el campo de fecha del navegador seguía el idioma del sistema (mes/día/año). M3.2: en los dividendos de MyInvestor sin evento, el dividendo por acción se puede cambiar en la pantalla (desglose recalculado al momento con `dividendBreakdown`, guardado en la sesión al recalcular o importar) y se propone primero el de otro cobro del mismo valor anotado en otra cuenta; el bruto se redondea sin el error de coma flotante. Caso del propietario: un cobro de enero calculado con el cambio del BCE daba un dividendo por acción algo menor que el real, y el calendario tenía ya el dividendo actual. |
 
 ## Ideas para más adelante
 

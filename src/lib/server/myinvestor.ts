@@ -227,6 +227,8 @@ export interface ImportSession {
 	signature: { requestId: string; accountId: string; appAccountId: number; from: string; to: string } | null;
 	snapshot: MiSnapshot | null;
 	appAccountId: number | null;
+	/** Dividendo por acción indicado en la pantalla para los cobros sin desglose, por clave de propuesta. */
+	perShare: Record<string, number>;
 }
 
 const TTL = 30 * 60_000;
@@ -241,7 +243,7 @@ export function getSession(id: string | undefined): ImportSession | null {
 	return s;
 }
 export function newSession(): ImportSession {
-	const s: ImportSession = { id: randomUUID(), expires: Date.now() + TTL, client: null, pending: null, accounts: [], signature: null, snapshot: null, appAccountId: null };
+	const s: ImportSession = { id: randomUUID(), expires: Date.now() + TTL, client: null, pending: null, accounts: [], signature: null, snapshot: null, appAccountId: null, perShare: {} };
 	sessions.set(s.id, s);
 	return s;
 }
@@ -288,11 +290,15 @@ function findSecurity(db: DatabaseSync, isin: string, ticker: string, name: stri
 	return null;
 }
 
+/** Días de margen para tomar el dividendo por acción de otro cobro del mismo valor (los brókeres pagan en días distintos). */
+const RECORDED_DAYS = 10;
+
 /**
- * Para estimar un dividendo sin desglose: retención en origen del valor y dividendo por acción del calendario vigente en esa
- * fecha, del mes del cobro o, si ese mes no tiene, del anterior o el siguiente (el pago puede caer en el borde).
+ * Para estimar un dividendo sin desglose: retención en origen del valor; dividendo por acción del calendario vigente en
+ * esa fecha, del mes del cobro o, si ese mes no tiene, del anterior o el siguiente (el pago puede caer en el borde); y el
+ * de otro cobro del mismo valor y moneda anotado a pocos días en otra cuenta, salvo que también fuera calculado.
  */
-function dividendHint(db: DatabaseSync, securityId: number, date: string): DividendHint | null {
+function dividendHint(db: DatabaseSync, appAccountId: number, securityId: number, date: string): DividendHint | null {
 	const security = db.prepare('SELECT currency, wht_source_pct AS o FROM security WHERE id = ?').get(securityId) as { currency: string | null; o: number | null } | undefined;
 	if (!security) return null;
 	// La versión vigente en esa fecha; si el calendario empieza después (el importado de la hoja), la primera.
@@ -302,7 +308,17 @@ function dividendHint(db: DatabaseSync, securityId: number, date: string): Divid
 	if (!currency) return null;
 	const month = Number(date.slice(5, 7)) - 1;
 	const perShare = schedule ? ([month, month - 1, month + 1].map((m) => schedule.months[(m + 12) % 12] ?? 0).find((v) => v > 0) ?? null) : null;
-	return { currency, perShare, whtSource: security.o ?? 0 };
+	const other = db
+		.prepare(
+			`SELECT date, price, quantity, amount_local AS amount FROM operation
+			 WHERE type = 'DIVIDENDOS' AND security_id = ? AND currency = ? AND (account_id IS NULL OR account_id <> ?)
+			   AND date BETWEEN ? AND ? AND coalesce(notes, '') NOT LIKE '%Desglose calculado%'
+			   AND (price > 0 OR (quantity > 0 AND amount_local > 0))
+			 ORDER BY abs(julianday(date) - julianday(?)), id DESC LIMIT 1`
+		)
+		.get(securityId, currency, appAccountId, addDays(date, -RECORDED_DAYS), addDays(date, RECORDED_DAYS), date) as { date: string; price: number | null; quantity: number | null; amount: number | null } | undefined;
+	const recordedPerShare = other ? (other.price && other.price > 0 ? other.price : Math.round((other.amount! / 100 / other.quantity!) * 1e6) / 1e6) : 0;
+	return { currency, perShare, whtSource: security.o ?? 0, recorded: recordedPerShare > 0 ? { perShare: recordedPerShare, date: other!.date } : null };
 }
 
 /** Recuerda el valor elegido en pantalla para el nombre de MyInvestor de cada propuesta. */
@@ -327,7 +343,8 @@ function depositAccount(db: DatabaseSync, appAccountId: number): number | null {
 	return found.length === 1 ? found[0].id : null;
 }
 
-export function proposals(db: DatabaseSync, appAccountId: number, snapshot: MiSnapshot): Proposal[] {
+/** `perShare`: dividendo por acción indicado en la pantalla para los cobros sin desglose, por clave de propuesta. */
+export function proposals(db: DatabaseSync, appAccountId: number, snapshot: MiSnapshot, perShare: Record<string, number> = {}): Proposal[] {
 	const imported = new Map((db.prepare("SELECT external_ref, id FROM operation WHERE external_ref LIKE 'myinvestor:%'").all() as { external_ref: string; id: number }[]).map((r) => [r.external_ref, r.id]));
 	const existing = db
 		.prepare(
@@ -339,7 +356,8 @@ export function proposals(db: DatabaseSync, appAccountId: number, snapshot: MiSn
 		.all(appAccountId, addDays(snapshot.from, -10), addDays(snapshot.to, 10)) as unknown as ExistingOperation[];
 	return proposeOperations(snapshot, {
 		findSecurity: (isin, ticker, name) => findSecurity(db, isin, ticker, name),
-		dividendHint: (securityId, date) => dividendHint(db, securityId, date),
+		dividendHint: (securityId, date) => dividendHint(db, appAccountId, securityId, date),
+		perShare: (key) => perShare[key] ?? null,
 		accountId: appAccountId,
 		depositAccountId: depositAccount(db, appAccountId),
 		imported,
@@ -354,6 +372,8 @@ export interface ImportChoice {
 	type?: string;
 	/** Valor elegido; manda sobre el reconocido. */
 	securityId?: number | null;
+	/** Dividendo por acción indicado para un cobro sin desglose. */
+	perShare?: number | null;
 }
 export interface ImportResult {
 	saved: number;
@@ -368,7 +388,8 @@ export function importProposals(db: DatabaseSync, portfolioId: number, appAccoun
 	const result: ImportResult = { saved: 0, failed: [] };
 	// Los valores elegidos quedan recordados antes de calcular, para que los dividendos salgan con su desglose.
 	rememberChoices(db, appAccountId, snapshot, choices);
-	for (const p of proposals(db, appAccountId, snapshot)) {
+	const perShare = Object.fromEntries(choices.filter((c) => c.perShare != null && c.perShare > 0).map((c) => [c.key, c.perShare!]));
+	for (const p of proposals(db, appAccountId, snapshot, perShare)) {
 		const choice = byKey.get(p.key);
 		if (!choice || p.status === 'importada' || p.status === 'anulada') continue;
 		const type = p.type ?? choice.type ?? '';

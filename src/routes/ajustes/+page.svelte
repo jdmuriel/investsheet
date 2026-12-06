@@ -1,4 +1,5 @@
 <script lang="ts">
+	import DateInput from '#lib/components/DateInput.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -40,7 +41,7 @@
 	<p>Si adjuntas una copia de la hoja (descargada como .xlsx), el libro incluye además las diferencias de más de un céntimo: las del registro, por fecha y columna, y las del cuadro, por celda («Diferencias cartera»), calculado con los precios y cambios de la hoja.</p>
 	<form method="POST" action="/ajustes/validacion" enctype="multipart/form-data">
 		<input type="file" name="referencia" accept=".xlsx" required aria-label="Copia de la hoja" />
-		<label>Detallar diferencias desde <input type="date" name="desde" /></label>
+		<label>Detallar diferencias desde <DateInput name="desde" /></label>
 		<button>Comparar y descargar</button>
 	</form>
 </section>
@@ -53,7 +54,7 @@
 	</p>
 	<form method="POST" action="?/hoja" enctype="multipart/form-data">
 		<input type="file" name="hoja" accept=".xlsx" required aria-label="Copia de la hoja" />
-		<label>Los precios de la hoja son del <input type="date" name="fecha" value={data.today} max={data.today} /></label>
+		<label>Los precios de la hoja son del <DateInput name="fecha" value={data.today} max={data.today} /></label>
 		<button>Importar</button>
 	</form>
 	{#if form?.sheetError}
@@ -115,8 +116,7 @@
 		align-items: center;
 		flex-wrap: wrap;
 	}
-	button,
-	input[type='date'] {
+	button {
 		font: inherit;
 		padding: 0.3rem 0.8rem;
 	}

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import DateInput from '#lib/components/DateInput.svelte';
+	import { dividendBreakdown, type DividendEstimate } from '#lib/engine/myinvestor.ts';
 	import { date, eur } from '#lib/format.ts';
 	import type { PageProps } from './$types';
 
@@ -31,12 +33,21 @@
 	/** Filas marcadas para importar y valor elegido en cada una, que empiezan con lo propuesto. */
 	const initialMarks = () => Object.fromEntries((data.result?.proposals ?? []).map((p) => [p.key, p.selected]));
 	const initialPicks = () => Object.fromEntries((data.result?.proposals ?? []).map((p) => [p.key, p.securityId == null ? '' : String(p.securityId)]));
+	/** Dividendo por acción de los cobros sin desglose, tal como se teclea (con coma). */
+	const initialPerShare = () => Object.fromEntries((data.result?.proposals ?? []).filter((p) => p.estimate).map((p) => [p.key, String(p.estimate!.perShare).replace('.', ',')]));
 	let marks = $state<Record<string, boolean>>(initialMarks());
 	let picked = $state<Record<string, string>>(initialPicks());
+	let perShare = $state<Record<string, string>>(initialPerShare());
 	$effect.pre(() => {
 		marks = initialMarks();
 		picked = initialPicks();
+		perShare = initialPerShare();
 	});
+	/** Desglose con el dividendo por acción tecleado; `null` si no es un número válido. */
+	function breakdown(key: string, estimate: DividendEstimate) {
+		const value = Number((perShare[key] ?? '').trim().replace(',', '.'));
+		return Number.isFinite(value) && value > 0 ? dividendBreakdown(estimate, value) : null;
+	}
 	const blocked = (status: string) => status === 'importada' || status === 'anulada';
 	const selectable = $derived((data.result?.proposals ?? []).filter((p) => !blocked(p.status)));
 	const markedCount = $derived(selectable.filter((p) => marks[p.key]).length);
@@ -116,8 +127,8 @@
 					{#each data.appAccounts as a (a.id)}<option value={a.id}>{a.code} — {a.name}</option>{/each}
 				</select>
 			</label>
-			<label>Desde <input type="date" name="desde" bind:value={from} max={data.today} required /></label>
-			<label>Hasta <input type="date" name="hasta" value={data.today} max={data.today} required /></label>
+			<label>Desde <DateInput name="desde" bind:value={from} max={data.today} required /></label>
+			<label>Hasta <DateInput name="hasta" value={data.today} max={data.today} required /></label>
 			<div><button>Descargar movimientos</button></div>
 		</form>
 		<p class="hint">Desde una semana antes de la última operación de la cuenta: lo ya anotado se reconoce y no se vuelve a proponer.</p>
@@ -180,7 +191,19 @@
 								{/if}
 							</td>
 							<td>{p.concept}{#if p.isin}<br /><small>{p.isin}</small>{/if}</td>
-							<td><small>{p.detail}</small></td>
+							<td>
+								{#if p.estimate && !done}
+									{@const b = breakdown(p.key, p.estimate)}
+									<label class="dpa"
+										>Dividendo por acción
+										<input name={`dpa:${p.key}`} bind:value={perShare[p.key]} inputmode="decimal" autocomplete="off" size="7" aria-invalid={b == null || b.impossible} />
+										{p.estimate.currency}</label
+									>
+									<br /><small>{b ? b.detail : 'Teclea el dividendo por acción.'}</small>
+									{#if b?.impossible}<br /><small class="error">Con este dividendo por acción el neto abonado supera al bruto menos la retención en origen.</small>
+									{:else if b?.problem}<br /><small class="error">{b.problem}</small>{/if}
+								{:else}<small>{p.detail}</small>{/if}
+							</td>
 							<td class="num">{eur(p.cash)} {r.account.currency}</td>
 							<td>
 								{STATUS[p.status]}
@@ -193,9 +216,15 @@
 			</table>
 			<p class="actions">
 				<button disabled={markedCount === 0}>Importar las marcadas ({markedCount})</button>
-				<button formaction="?/recalcular" title="Recuerda los valores elegidos y vuelve a calcular el desglose de los dividendos">Recalcular con los valores elegidos</button>
+				<button formaction="?/recalcular" title="Recuerda los valores elegidos y vuelve a calcular el desglose de los dividendos con los dividendos por acción tecleados">Recalcular con los valores elegidos</button>
 			</p>
 			<p class="hint">El valor elegido para un nombre de MyInvestor se recuerda y la próxima vez se propone solo; si no es el bueno, cámbialo antes de importar.</p>
+			{#if r.proposals.some((p) => p.estimate)}
+				<p class="hint">
+					En los dividendos de los que MyInvestor no da el desglose, el dividendo por acción propuesto sale de otro cobro del mismo valor anotado en la aplicación, del calendario o del neto abonado. Si no es el que se
+					cobró, cámbialo: el bruto y las retenciones se calculan con él, y el cambio (en euros, la retención en destino) se ajusta para que el neto cuadre.
+				</p>
+			{/if}
 		</form>
 		<form method="POST" action="?/volver"><button class="link">Descargar otras fechas o cuenta</button></form>
 	</section>
@@ -252,6 +281,13 @@
 	}
 	.ok {
 		color: var(--accent);
+	}
+	.dpa {
+		white-space: nowrap;
+	}
+	.dpa input {
+		width: 6.5em;
+		text-align: right;
 	}
 	button.link {
 		background: none;

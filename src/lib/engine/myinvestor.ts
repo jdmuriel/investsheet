@@ -3,7 +3,7 @@
  * operaciones propuestas, con los campos del formulario de alta. Puro: sin red ni base de datos.
  * Formato de la API y criterios de cruce en docs/myinvestor.md.
  */
-import { eur, num, price as unitPrice, rate } from '../format.ts';
+import { date as showDate, eur, num, price as unitPrice, rate } from '../format.ts';
 import type { RawInput } from './form.ts';
 import type { OperationType } from './operations.ts';
 import type { Cents } from './types.ts';
@@ -152,6 +152,8 @@ export interface Proposal {
 	matchId: number | null;
 	/** Referencias de los movimientos de la cuenta que explica (para no proponerlos otra vez). */
 	flowRefs: string[];
+	/** En un dividendo sin desglose en MyInvestor, con qué se ha calculado: el dividendo por acción se puede cambiar. */
+	estimate: DividendEstimate | null;
 }
 
 /** Operación ya anotada en la cuenta, para no proponer otra vez lo que se tecleó a mano. */
@@ -168,6 +170,8 @@ export interface DividendHint {
 	currency: string;
 	perShare: number | null;
 	whtSource: number;
+	/** Dividendo por acción de otro cobro del mismo valor anotado en la aplicación a pocos días (de otra cuenta). */
+	recorded?: { perShare: number; date: string } | null;
 }
 
 /** Retenciones que aplica MyInvestor (fracciones): en origen, por valor si hay eventos suyos; en destino, una sola. */
@@ -202,6 +206,8 @@ export interface ProposeContext {
 	 * origen del valor (fracción). La de destino no sirve: la aplicación la guarda como la aplican otros brókeres.
 	 */
 	dividendHint?: (securityId: number, date: string) => DividendHint | null;
+	/** Dividendo por acción indicado en la pantalla para un cobro sin desglose (por la clave de la propuesta). */
+	perShare?: (key: string) => number | null;
 	/** Cuenta de la aplicación a la que se importa y la de sus depósitos (traspasos de apertura y vencimiento). */
 	accountId?: number | null;
 	depositAccountId?: number | null;
@@ -294,7 +300,7 @@ function flowKey(flow: MiFlow) {
 }
 
 function base(key: string, date: string, concept: string, cash: Cents): Proposal {
-	return { key, date, type: null, securityId: null, isin: '', ticker: '', name: '', concept, cash, fields: {}, detail: '', memo: '', status: 'nueva', notes: [], matchId: null, flowRefs: [] };
+	return { key, date, type: null, securityId: null, isin: '', ticker: '', name: '', concept, cash, fields: {}, detail: '', memo: '', status: 'nueva', notes: [], matchId: null, flowRefs: [], estimate: null };
 }
 
 /** Evento de dividendo (`DE`). */
@@ -421,7 +427,7 @@ function dividendProposal(flow: MiFlow, events: MiEvent[], known: KnownSecuritie
 		// MyInvestor solo da el desglose de los dividendos recientes: el resto se estima con lo que sabe la aplicación.
 		const hint = shares && p.securityId != null && matches.length <= 1 ? (ctx.dividendHint?.(p.securityId, date) ?? null) : null;
 		const originRate = rates.origin.get(name) ?? hint?.whtSource ?? 0;
-		if (shares && hint && estimateDividend(p, net, shares, hint.currency, hint.perShare, originRate, rates.dest, ctx, accountCurrency)) return p;
+		if (shares && hint && estimateDividend(p, net, shares, hint, originRate, rates.dest, ctx, accountCurrency)) return p;
 		// Sin desglose: se propone el neto como bruto, para completarlo a mano.
 		p.status = 'incompleta';
 		p.notes.push(
@@ -476,56 +482,118 @@ function dividendProposal(flow: MiFlow, events: MiEvent[], known: KnownSecuritie
 const HINT_TOLERANCE = 0.03;
 
 /**
- * Desglose estimado de un dividendo sin detalle en MyInvestor, a partir del neto abonado, el dividendo por acción del
- * calendario y las retenciones. MyInvestor aplica la retención en destino sobre el bruto menos la de origen (así
- * sale en los eventos que sí trae). El neto queda siempre exacto: en euros, lo que no cuadra se ajusta en la
- * retención en destino; en divisa, en el cambio.
+ * Datos de un dividendo sin desglose en MyInvestor con los que se calcula el desglose para un dividendo por acción
+ * dado (`dividendBreakdown`). Viaja con la propuesta para que la pantalla recalcule al cambiar el dividendo por acción.
  */
-function estimateDividend(p: Proposal, net: Cents, shares: number, hintCurrency: string, hintPerShare: number | null, originRate: number, destRate: number, ctx: ProposeContext, accountCurrency: string): boolean {
-	const currency = hintCurrency.toUpperCase();
+export interface DividendEstimate {
+	shares: number;
+	/** Neto abonado, en la moneda de la cuenta. */
+	net: Cents;
+	/** Moneda del dividendo y de la cuenta. */
+	currency: string;
+	accountCurrency: string;
+	/** Retenciones de MyInvestor (fracciones); la de destino va sobre el bruto menos la de origen. */
+	originRate: number;
+	destRate: number;
+	/** Cambio del BCE de la fecha (1 en la moneda de la cuenta). */
+	ecb: number;
+	/** Dividendo por acción propuesto y de dónde sale. */
+	perShare: number;
+	source: 'anotado' | 'calendario' | 'neto' | 'indicado';
+}
+
+export interface DividendBreakdown {
+	fields: RawInput;
+	detail: string;
+	/** Por qué no cuadra (retención en destino o cambio fuera de lo esperado), si no cuadra. */
+	problem: string | null;
+	/** Lo que irá a gastos, en la moneda de la cuenta. */
+	fees: Cents;
+	/** La retención en destino saldría negativa: el dividendo por acción no puede ser. */
+	impossible: boolean;
+}
+
+/**
+ * Desglose de un dividendo sin detalle en MyInvestor para un dividendo por acción, con el neto abonado y las
+ * retenciones de MyInvestor, que aplica la de destino sobre el bruto menos la de origen. El neto queda siempre
+ * exacto: en euros se ajusta la retención en destino; en divisa, el cambio. Lo usan el servidor y la pantalla.
+ */
+export function dividendBreakdown(e: Omit<DividendEstimate, 'perShare' | 'source'>, perShare: number): DividendBreakdown {
+	// Redondeo al céntimo sin el error de la coma flotante (3 × 0,345 = 1,035 → 1,04).
+	const gross = Math.round(Number((perShare * e.shares * 100).toFixed(4)));
+	const origin = Math.round(gross * e.originRate);
+	const expected = Math.round((gross - origin) * e.destRate);
+	const fields: RawInput = { quantity: field(e.shares, 6), price: field(perShare, 6), currency: e.currency };
+	let dest = expected;
+	let fees = 0;
+	let problem: string | null = null;
+	if (e.currency === e.accountCurrency) {
+		// En euros, lo que no cuadra con el neto se ajusta en la retención en destino.
+		dest = gross - origin - e.net;
+		if (dest < 0 || Math.abs(dest - expected) > 2) problem = `Las retenciones no cuadran con el neto abonado: retención en destino de ${show(dest)} en lugar de ${show(expected)}.`;
+	} else {
+		// En divisa, el cambio se ajusta para que el neto cuadre.
+		const fit = fitFxRate(gross, origin + expected, e.net);
+		fields.fxRate = field(fit.rate, 9);
+		fees = fit.fees;
+		if (Math.abs(fit.rate / e.ecb - 1) > FX_TOLERANCE) problem = `El cambio deducido (${rate(fit.rate)}) se aleja del BCE (${rate(e.ecb)}): revisar el dividendo por acción.`;
+	}
+	Object.assign(fields, { amount: money(gross), whtSource: money(origin), whtDest: money(dest), cashTotal: money(e.net) });
+	const detail = `${num(e.shares)} × ${unitPrice(perShare)} ${e.currency}; bruto ${show(gross)}; retención origen ${show(origin)}, destino ${show(dest)}${fields.fxRate ? `; cambio ${rate(Number(fields.fxRate))}` : ''}`;
+	return { fields, detail, problem, fees, impossible: dest < 0 };
+}
+
+/**
+ * Desglose estimado de un dividendo sin detalle en MyInvestor. El dividendo por acción es, por este orden, el
+ * indicado en la pantalla, el de otro cobro del mismo valor anotado en la aplicación, el del calendario o el que
+ * sale del neto con el cambio del BCE; de los tres últimos, el primero que cuadre.
+ */
+function estimateDividend(p: Proposal, net: Cents, shares: number, hint: DividendHint, originRate: number, destRate: number, ctx: ProposeContext, accountCurrency: string): boolean {
+	const currency = hint.currency.toUpperCase();
 	const keep = (1 - originRate) * (1 - destRate);
 	if (!(keep > 0) || !(net > 0)) return false;
 	const ecb = currency === accountCurrency ? 1 : ctx.fxOn(currency, p.date);
 	if (!ecb) return false;
+	const data = { shares, net, currency, accountCurrency, originRate, destRate, ecb };
 	// Dividendo por acción que sale del neto (con el cambio del BCE si va en divisa).
 	const implied = Math.round((((net / 100 / keep) * ecb) / shares) * 10000) / 10000;
-	const calendar = hintPerShare != null && hintPerShare > 0 && Math.abs(hintPerShare / implied - 1) <= HINT_TOLERANCE ? hintPerShare : null;
-	type Try = { perShare: number; gross: Cents; origin: Cents; dest: Cents; fxRate: number | null; fees: Cents; problem: string | null };
-	const attempt = (perShare: number): Try => {
-		const gross = cents(perShare * shares);
-		const origin = Math.round(gross * originRate);
-		const expected = Math.round((gross - origin) * destRate);
-		if (currency === accountCurrency) {
-			// En euros, lo que no cuadra con el neto se ajusta en la retención en destino.
-			const dest = gross - origin - net;
-			const problem = dest < 0 || Math.abs(dest - expected) > 2 ? `Las retenciones no cuadran con el neto abonado: retención en destino de ${show(dest)} en lugar de ${show(expected)}.` : null;
-			return { perShare, gross, origin, dest, fxRate: null, fees: 0, problem };
-		}
-		// En divisa, el cambio se ajusta para que el neto cuadre.
-		const fit = fitFxRate(gross, origin + expected, net);
-		const problem = Math.abs(fit.rate / ecb - 1) > FX_TOLERANCE ? `El cambio deducido (${rate(fit.rate)}) se aleja del BCE (${rate(ecb)}): revisar el dividendo por acción.` : null;
-		return { perShare, gross, origin, dest: expected, fxRate: fit.rate, fees: fit.fees, problem };
-	};
-	// Manda el dividendo del calendario si cuadra; si no, el que sale del neto.
-	const tries = [calendar, implied].filter((v): v is number => v != null).map(attempt);
-	const chosen = tries.find((t) => !t.problem) ?? tries[0];
-	if (chosen.dest < 0) return false;
-	const fromCalendar = chosen.perShare === calendar;
-	const fields: RawInput = { quantity: field(shares, 6), price: field(chosen.perShare, 6), currency };
-	if (chosen.fxRate != null) fields.fxRate = field(chosen.fxRate, 9);
-	Object.assign(fields, { amount: money(chosen.gross), whtSource: money(chosen.origin), whtDest: money(chosen.dest), cashTotal: money(net) });
-	p.fields = fields;
+	const calendar = hint.perShare != null && hint.perShare > 0 && Math.abs(hint.perShare / implied - 1) <= HINT_TOLERANCE ? hint.perShare : null;
+	const recorded = hint.recorded && hint.recorded.perShare > 0 ? hint.recorded.perShare : null;
+	const given = ctx.perShare?.(p.key) ?? null;
+	type Try = { perShare: number; source: DividendEstimate['source']; result: DividendBreakdown };
+	const attempt = (perShare: number, source: DividendEstimate['source']): Try => ({ perShare, source, result: dividendBreakdown(data, perShare) });
+	const tries = [
+		...(recorded != null ? [attempt(recorded, 'anotado')] : []),
+		...(calendar != null ? [attempt(calendar, 'calendario')] : []),
+		attempt(implied, 'neto')
+	];
+	const proposed = tries.find((t) => !t.result.problem) ?? tries[0];
+	const chosen = given != null && given > 0 && given !== proposed.perShare ? attempt(given, 'indicado') : proposed;
+	if (chosen.result.impossible) return false;
+	p.estimate = { ...data, perShare: chosen.perShare, source: chosen.source };
+	p.fields = chosen.result.fields;
 	p.status = 'revisar';
 	const rates = `retenciones del ${pctText(originRate)} en origen y ${pctText(destRate)} en destino`;
-	p.notes.unshift(
-		fromCalendar
-			? `MyInvestor no da el desglose de este cobro: calculado con el dividendo del calendario y ${rates}.`
-			: `MyInvestor no da el desglose de este cobro: calculado con ${rates}${hintPerShare ? `; el calendario dice ${unitPrice(hintPerShare)} ${currency} por acción` : ''}.`
-	);
-	p.memo = fromCalendar ? 'Desglose calculado a partir del calendario de dividendos.' : 'Desglose calculado a partir del neto abonado y las retenciones de MyInvestor.';
-	if (chosen.problem) p.notes.push(chosen.problem);
-	if (chosen.fees > 2) p.notes.push(`Quedan ${show(chosen.fees)} ${accountCurrency} de diferencia, que irán a gastos.`);
-	p.detail = `${num(shares)} × ${unitPrice(chosen.perShare)} ${currency}; bruto ${show(chosen.gross)}; retención origen ${show(chosen.origin)}, destino ${show(chosen.dest)}${fields.fxRate ? `; cambio ${rate(Number(fields.fxRate))}` : ''}`;
+	const others = [
+		recorded != null && chosen.source !== 'anotado' ? `el cobro anotado el ${showDate(hint.recorded!.date)} dice ${unitPrice(recorded)} ${currency}` : '',
+		hint.perShare && chosen.source !== 'calendario' ? `el calendario dice ${unitPrice(hint.perShare)} ${currency}` : ''
+	].filter(Boolean);
+	const from = {
+		indicado: 'el dividendo por acción indicado',
+		anotado: `el dividendo por acción del cobro anotado el ${showDate(hint.recorded?.date ?? '')}`,
+		calendario: 'el dividendo del calendario',
+		neto: 'el neto abonado'
+	}[chosen.source];
+	p.notes.unshift(`MyInvestor no da el desglose de este cobro: calculado con ${from} y ${rates}${others.length ? `; ${others.join(' y ')} por acción` : ''}.`);
+	p.memo = {
+		indicado: 'Dividendo por acción indicado al importar; retenciones calculadas.',
+		anotado: 'Desglose calculado a partir de otro cobro anotado del mismo dividendo.',
+		calendario: 'Desglose calculado a partir del calendario de dividendos.',
+		neto: 'Desglose calculado a partir del neto abonado y las retenciones de MyInvestor.'
+	}[chosen.source];
+	if (chosen.result.problem) p.notes.push(chosen.result.problem);
+	if (chosen.result.fees > 2) p.notes.push(`Quedan ${show(chosen.result.fees)} ${accountCurrency} de diferencia, que irán a gastos.`);
+	p.detail = chosen.result.detail;
 	return true;
 }
 
@@ -677,7 +745,7 @@ function cancellations(flows: MiFlow[]): Proposal[] {
 		p.status = 'anulada';
 		p.name = name;
 		p.flowRefs.push(cancel.reference, original.reference);
-		p.notes.push(`Anula el abono del ${apiDate(original.operationDate).split('-').reverse().join('/')} (${show(amount)}): ninguno de los dos se anota.`);
+		p.notes.push(`Anula el abono del ${showDate(apiDate(original.operationDate))} (${show(amount)}): ninguno de los dos se anota.`);
 		p.detail = 'Abono y anulación';
 		result.push(p);
 	}

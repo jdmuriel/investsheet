@@ -1,4 +1,5 @@
 <script lang="ts">
+	import DateInput from './DateInput.svelte';
 	import { untrack } from 'svelte';
 	import { enhance } from '$app/forms';
 	import type { SubmitFunction } from '$app/forms';
@@ -265,7 +266,7 @@
 		</label>
 		<label>
 			Fecha
-			<input type="date" name="date" bind:value={raw.date} required />
+			<DateInput name="date" bind:value={raw.date} required />
 		</label>
 	</div>
 
@@ -465,6 +466,16 @@
 		min-width: 0;
 		box-sizing: border-box;
 		width: 100%;
+	}
+	/* El campo de fecha (DateInput) ocupa su casilla como los demás. */
+	label > :global(.date-input) {
+		display: flex;
+	}
+	label > :global(.date-input input[type='text']) {
+		flex: 1;
+		font-size: 16px;
+		padding: 0.4rem 0.5rem;
+		box-sizing: border-box;
 	}
 	select:disabled,
 	input:disabled {

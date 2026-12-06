@@ -59,7 +59,7 @@ export const load: PageServerLoad = ({ url, locals, cookies }) => {
 		| { id: number; code: string; name: string; currency: string; portfolio: string }
 		| undefined;
 	if (!account) return { ...base, result: null };
-	const list = proposals(db, s.appAccountId, s.snapshot);
+	const list = proposals(db, s.appAccountId, s.snapshot, s.perShare);
 	return {
 		...base,
 		result: {
@@ -78,10 +78,22 @@ function readChoices(data: FormData, onlyMarked: boolean): ImportChoice[] {
 	const keys = onlyMarked
 		? data.getAll('k').map(String)
 		: [...data.keys()].filter((k) => k.startsWith('valor:')).map((k) => k.slice('valor:'.length));
+	const perShare = readPerShare(data);
 	return keys.map((key) => {
 		const security = String(data.get(`valor:${key}`) ?? '');
-		return { key, type: String(data.get(`tipo:${key}`) ?? '') || undefined, securityId: /^\d+$/.test(security) ? Number(security) : null };
+		return { key, type: String(data.get(`tipo:${key}`) ?? '') || undefined, securityId: /^\d+$/.test(security) ? Number(security) : null, perShare: perShare[key] ?? null };
 	});
+}
+
+/** Dividendo por acción tecleado en los cobros sin desglose (campos `dpa:<clave>`); los vacíos o no válidos no cuentan. */
+function readPerShare(data: FormData): Record<string, number> {
+	const result: Record<string, number> = {};
+	for (const [name, value] of data.entries()) {
+		if (!name.startsWith('dpa:')) continue;
+		const n = Number(String(value).trim().replace(',', '.'));
+		if (Number.isFinite(n) && n > 0) result[name.slice('dpa:'.length)] = n;
+	}
+	return result;
 }
 
 export const actions: Actions = {
@@ -138,6 +150,7 @@ export const actions: Actions = {
 			if (result.ok) {
 				s.snapshot = result.snapshot;
 				s.appAccountId = appAccountId;
+				s.perShare = {};
 				return;
 			}
 			if (!result.methods.includes('INAPP')) return fail(400, { error: `MyInvestor pide una firma que no se sabe hacer (${result.methods.join(', ') || 'sin método'}). Prueba con una fecha más reciente.` });
@@ -162,6 +175,7 @@ export const actions: Actions = {
 			s.signature = null;
 			s.snapshot = result.snapshot;
 			s.appAccountId = pending.appAccountId;
+			s.perShare = {};
 		} catch (e) {
 			return fail(502, { error: `No se han podido descargar los movimientos: ${message(e)}` });
 		}
@@ -184,6 +198,7 @@ export const actions: Actions = {
 		const s = session(cookies) ?? startSession(cookies);
 		s.snapshot = snapshot;
 		s.appAccountId = appAccountId;
+		s.perShare = {};
 		rememberAccount(getDb(), snapshot.account.id, appAccountId);
 	},
 
@@ -193,8 +208,10 @@ export const actions: Actions = {
 		const db = getDb();
 		const account = db.prepare('SELECT portfolio_id FROM account WHERE id = ?').get(s.appAccountId) as { portfolio_id: number } | undefined;
 		if (!account) return fail(400, { error: 'La cuenta ya no existe.' });
-		const choices = readChoices(await request.formData(), true);
+		const data = await request.formData();
+		const choices = readChoices(data, true);
 		if (!choices.length) return fail(400, { error: 'No has marcado ninguna.' });
+		s.perShare = readPerShare(data);
 		return { imported: importProposals(db, account.portfolio_id, s.appAccountId, s.snapshot, choices) };
 	},
 
@@ -202,7 +219,9 @@ export const actions: Actions = {
 	recalcular: async ({ request, cookies }) => {
 		const s = session(cookies);
 		if (!s?.snapshot || s.appAccountId == null) return fail(400, { error: 'La sesión ha caducado: vuelve a descargar.' });
-		rememberChoices(getDb(), s.appAccountId, s.snapshot, readChoices(await request.formData(), false));
+		const data = await request.formData();
+		s.perShare = readPerShare(data);
+		rememberChoices(getDb(), s.appAccountId, s.snapshot, readChoices(data, false));
 	},
 
 	volver: async ({ cookies }) => {
@@ -210,6 +229,7 @@ export const actions: Actions = {
 		if (s) {
 			s.snapshot = null;
 			s.signature = null;
+			s.perShare = {};
 		}
 	},
 

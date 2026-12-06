@@ -1,4 +1,5 @@
 <script lang="ts">
+	import DateInput from '#lib/components/DateInput.svelte';
 	import { parseDecimal } from '#lib/engine/form.ts';
 	import { date, eur, typed } from '#lib/format.ts';
 	import type { PageProps } from './$types';
@@ -23,7 +24,7 @@
 		<input type="hidden" name="cartera" value={data.portfolioId} />
 		<label>
 			Saldos al cierre del
-			<input type="date" name="fecha" value={data.date} max={data.today} onchange={(e) => e.currentTarget.form?.requestSubmit()} />
+			<DateInput name="fecha" value={data.date} max={data.today} onchange={(e) => e.currentTarget.form?.requestSubmit()} />
 		</label>
 	</form>
 	<a href="/movimientos?cartera={data.portfolioId}">Volver al listado</a>

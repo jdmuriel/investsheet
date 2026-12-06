@@ -1,4 +1,5 @@
 <script lang="ts">
+	import DateInput from '#lib/components/DateInput.svelte';
 	import { annualDividend, changeEffect, MONTH_NAMES, MONTH_SHORT, scheduleBefore } from '#lib/engine/dividends.ts';
 	import { parseDecimal } from '#lib/engine/form.ts';
 	import { date, eur, num, pct, price } from '#lib/format.ts';
@@ -60,7 +61,7 @@
 	<div class="grid">
 		<label>
 			En vigor desde
-			<input type="date" name="date" bind:value={validFrom} required />
+			<DateInput name="date" bind:value={validFrom} required />
 		</label>
 		<label>
 			Moneda del dividendo

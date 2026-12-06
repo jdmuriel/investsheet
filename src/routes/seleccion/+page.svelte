@@ -1,4 +1,5 @@
 <script lang="ts">
+	import DateInput from '#lib/components/DateInput.svelte';
 	import { tick, untrack } from 'svelte';
 	import { enhance } from '$app/forms';
 	import PriceChart from '#lib/components/PriceChart.svelte';
@@ -319,7 +320,7 @@
 	<h2>Cerrar la revisión</h2>
 	<p class="muted">Guarda el orden de las listas y el precio de hoy de cada valor: la próxima revisión medirá la variación desde aquí. Cerrarla otra vez el mismo día la sustituye.</p>
 	<form method="POST" action="?/cerrar" use:enhance class="review">
-		<label>Fecha <input type="date" name="date" value={data.today} max={data.today} /></label>
+		<label>Fecha <DateInput name="date" value={data.today} max={data.today} /></label>
 		<label>Propuestas <textarea name="proposals" rows="3" placeholder="Valores candidatos y por qué"></textarea></label>
 		<label>Elección <textarea name="choice" rows="2" placeholder="Qué se compra"></textarea></label>
 		<button disabled={dirty} title={dirty ? 'Guarda antes el orden' : undefined}>Cerrar la revisión</button>

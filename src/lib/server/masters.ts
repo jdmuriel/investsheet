@@ -43,7 +43,7 @@ export interface SecurityRecord {
 	whtDestPct: number | null;
 	reinvest: number;
 	active: number;
-	/** Precio objetivo y dividendo anual estimado (para candidatos sin calendario), en la moneda del valor. */
+	/** Precio objetivo y dividendo anual estimado (para candidatos sin calendario, sin extraordinarios), en la moneda del valor. */
 	targetPrice: number | null;
 	dividendEstimate: number | null;
 	/** Nº de operaciones y de efectos en posiciones que citan el valor. */

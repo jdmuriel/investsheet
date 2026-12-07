@@ -77,7 +77,8 @@ export function apiIndex(db: DatabaseSync): ApiResponse {
 
 /**
  * Valores con su calendario de dividendos vigente (el que usa el cuadro de cartera): importe por acción de cada mes,
- * de enero a diciembre, en la moneda del calendario, y su suma anual. El calendario no incluye dividendos extraordinarios.
+ * de enero a diciembre, en la moneda del calendario, y su suma anual. Ni el calendario ni el dividendo estimado incluyen
+ * dividendos extraordinarios: sirven para calcular el PADI esperado en un año normal.
  */
 export function apiSecurities(db: DatabaseSync): ApiResponse {
 	const schedules = currentSchedules(db);

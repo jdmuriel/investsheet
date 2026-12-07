@@ -8,7 +8,8 @@ import { investedCapital, run, totalCost, totalReducedCost, totalShares } from '
 import type { RawInput } from '../engine/form.ts';
 import { OPERATION_TYPES, type BuiltOperation } from '../engine/operations.ts';
 import { MICRO } from '../engine/types.ts';
-import { listChanges, updateChangeCurrency } from './dividends.ts';
+import { annualDividend } from '../engine/dividends.ts';
+import { currentSchedules, listChanges, updateChangeCurrency } from './dividends.ts';
 import { deleteSecurity, listSecurityRecords, saveAccount, saveSecurity, securityFields } from './masters.ts';
 import { deleteOperation, getOperation, saveOperation, type SubmitResult } from './operations.ts';
 import { listAccounts, listSecurities, loadOperations, type Account, type OperationRow } from './store.ts';
@@ -74,9 +75,31 @@ export function apiIndex(db: DatabaseSync): ApiResponse {
 	});
 }
 
+/**
+ * Valores con su calendario de dividendos vigente (el que usa el cuadro de cartera): importe por acción de cada mes,
+ * de enero a diciembre, en la moneda del calendario, y su suma anual. El calendario no incluye dividendos extraordinarios.
+ */
 export function apiSecurities(db: DatabaseSync): ApiResponse {
+	const schedules = currentSchedules(db);
 	return ok(
-		listSecurityRecords(db).map((s) => ({ ticker: s.ticker, name: s.name, priceTicker: s.priceTicker, currency: s.currency, zone: s.zone, tier: s.tier, targetPrice: s.targetPrice, whtSourcePct: s.whtSourcePct, whtDestPct: s.whtDestPct, active: s.active === 1, uses: s.uses }))
+		listSecurityRecords(db).map((s) => {
+			const schedule = schedules.get(s.id);
+			return {
+				ticker: s.ticker,
+				name: s.name,
+				priceTicker: s.priceTicker,
+				currency: s.currency,
+				zone: s.zone,
+				tier: s.tier,
+				targetPrice: s.targetPrice,
+				dividendEstimate: s.dividendEstimate,
+				dividendSchedule: schedule ? { validFrom: schedule.validFrom, currency: schedule.currency, months: schedule.months, annual: annualDividend(schedule.months) } : null,
+				whtSourcePct: s.whtSourcePct,
+				whtDestPct: s.whtDestPct,
+				active: s.active === 1,
+				uses: s.uses
+			};
+		})
 	);
 }
 

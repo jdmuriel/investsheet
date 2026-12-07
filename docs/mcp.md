@@ -15,7 +15,7 @@ Nombres y parámetros en inglés; descripciones en español.
 | Herramienta | Qué hace |
 |---|---|
 | `get_guide` | Carteras y cuentas, tipos de operación con sus campos, normas de escritura. |
-| `list_securities` | Valores conocidos con moneda, retenciones y estado. |
+| `list_securities` | Valores conocidos con moneda, retenciones, estado y calendario de dividendos vigente (por mes y anual, sin extraordinarios). |
 | `get_portfolio_state` | Saldos, capital, posiciones y métricas por año a una fecha. |
 | `search_operations` | Operaciones con filtros (`from`, `to`, `type`, `security`, `account`, `text`, `limit`). |
 | `get_operation` | Una operación con sus campos (`fields`) y efectos. |

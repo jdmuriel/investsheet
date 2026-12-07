@@ -47,7 +47,14 @@ describe('consultas', () => {
 		expect(findPortfolio(db, 'prueba')?.id).toBe(1);
 		expect(findPortfolio(db, '2')?.name).toBe('Otra');
 		expect(findPortfolio(db, 'nada')).toBeNull();
-		expect(apiSecurities(db).body).toMatchObject([{ ticker: 'ACME', name: null, currency: 'EUR', whtSourcePct: null, whtDestPct: 0.19 }]);
+		expect(apiSecurities(db).body).toMatchObject([{ ticker: 'ACME', name: null, currency: 'EUR', whtSourcePct: null, whtDestPct: 0.19, dividendEstimate: null, dividendSchedule: null }]);
+	});
+
+	it('valores con el calendario de dividendos vigente y su suma anual', () => {
+		db.exec(`INSERT INTO dividend_schedule (security_id, valid_from, currency, months_json) VALUES
+			(1, '2024-01-01', 'EUR', '[0,0,0,0.1,0,0,0,0,0,0.1,0,0]'),
+			(1, '2025-06-01', 'EUR', '[0,0,0,0.15,0,0,0,0,0,0.125,0,0]')`);
+		expect((apiSecurities(db).body as Body[])[0].dividendSchedule).toEqual({ validFrom: '2025-06-01', currency: 'EUR', months: [0, 0, 0, 0.15, 0, 0, 0, 0, 0, 0.125, 0, 0], annual: 0.275 });
 	});
 
 	it('estado a una fecha, en unidades y no en céntimos', () => {

@@ -70,7 +70,7 @@ export const TOOLS: Tool[] = [
 	{
 		name: 'list_securities',
 		title: 'Valores',
-		description: 'Valores conocidos: ticker, nombre, moneda, retenciones en %, zona, tier, precio objetivo, si están activos y cuántas operaciones los usan.',
+		description: 'Valores conocidos: ticker, nombre, moneda, retenciones en origen y destino (en fracción: 0.15 es un 15 %), zona, tier, precio objetivo, si están activos y cuántas operaciones los usan. «dividendSchedule» es el calendario de dividendos previstos vigente, el del cuadro de cartera: importe por acción de cada mes (de enero a diciembre) en su moneda, y «annual», su suma. No incluye dividendos extraordinarios: es el dato para calcular RPD y dividendos anuales de una compra. «dividendEstimate» es el dividendo anual estimado para valores sin calendario (candidatos).',
 		inputSchema: { type: 'object', properties: {} },
 		annotations: readOnly,
 		run: (_, b) => reply(b.securities())

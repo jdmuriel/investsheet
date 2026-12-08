@@ -72,7 +72,7 @@ position_leg(operation_id, security_id, kind, shares, cost_eur, reduced_cost_eur
              proceeds_eur, to_security_id)                -- efecto en la posición
 
 reconciliation(id, account_id, date, real_balance, computed_balance, notes, created_at)
-goal(portfolio_id, year, metric, amount_eur)
+goal(portfolio_id, year, metric, amount_eur, note)
 setting(key, value)
 audit_log(id, at, entity, entity_id, action, before_json, after_json)
 ```

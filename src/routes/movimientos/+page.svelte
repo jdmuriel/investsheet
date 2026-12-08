@@ -172,7 +172,7 @@
 						<!-- Va bien si lo conseguido supera la parte del año transcurrida; en los gastos, que son un tope, al revés. -->
 						{@const onTrack = g.achieved == null ? null : g.ceiling ? g.achieved <= data.goals.elapsed : g.achieved >= data.goals.elapsed}
 						<tr>
-							<td>{g.label}{g.ceiling ? ' (tope)' : ''}</td>
+							<td title={data.goals.notes[g.key]}>{g.label}{g.ceiling ? ' (tope)' : ''}{#if data.goals.notes[g.key]}<span class="hint" aria-hidden="true"> ⓘ</span>{/if}</td>
 							<td>{eur(g.goal)}</td>
 							<td>{eur(g.actual)}</td>
 							<td class:ok={onTrack === true} class:neg={onTrack === false}>{pct(g.achieved)}</td>
@@ -449,6 +449,10 @@
 	}
 	.metrics .scroll {
 		max-height: 13rem;
+	}
+	.goals .hint {
+		color: var(--muted);
+		cursor: help;
 	}
 	.metrics .goals {
 		max-height: none;

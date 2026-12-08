@@ -1,7 +1,7 @@
 import { error, fail } from '@sveltejs/kit';
 import { run } from '#lib/engine/engine.ts';
 import { GOAL_METRICS } from '#lib/engine/goals.ts';
-import { goalYears, loadGoals, saveGoals } from '#lib/server/goals.ts';
+import { GOAL_NOTE_MAX, goalYears, loadGoalNotes, loadGoals, noteField, saveGoals } from '#lib/server/goals.ts';
 import { rawFromForm } from '#lib/server/operations.ts';
 import { getDb, loadOperations } from '#lib/server/store.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -22,13 +22,14 @@ export const load: PageServerLoad = ({ url, locals }) => {
 	const year = Number.isInteger(asked) && asked >= 1990 && asked <= currentYear + 1 ? asked : currentYear;
 	const db = getDb();
 	const goals = loadGoals(db, portfolioId, year);
+	const notes = loadGoalNotes(db, portfolioId, year);
 	// Como referencia al fijar el objetivo: lo conseguido ese año y el anterior.
 	const { years } = run(loadOperations(portfolioId, db)).state;
 	const reached = (y: number) => years.get(y);
-	const metrics = GOAL_METRICS.map((m) => ({ key: m.key, label: m.label, goal: goals[m.key] ?? null, actual: reached(year) ? m.value(reached(year)!) : 0, previous: reached(year - 1) ? m.value(reached(year - 1)!) : null }));
+	const metrics = GOAL_METRICS.map((m) => ({ key: m.key, noteKey: noteField(m.key), label: m.label, goal: goals[m.key] ?? null, note: notes[m.key] ?? '', actual: reached(year) ? m.value(reached(year)!) : 0, previous: reached(year - 1) ? m.value(reached(year - 1)!) : null }));
 	// Años que se ofrecen: el siguiente, el actual, y los que ya tienen objetivos o movimientos.
 	const offered = [...new Set([currentYear + 1, currentYear, year, ...goalYears(db, portfolioId), ...years.keys()])].sort((a, b) => b - a);
-	return { portfolioId, year, years: offered, metrics };
+	return { portfolioId, year, years: offered, metrics, noteMax: GOAL_NOTE_MAX };
 };
 
 export const actions: Actions = {

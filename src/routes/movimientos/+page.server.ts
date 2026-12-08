@@ -4,7 +4,7 @@ import { goalProgress, yearFraction } from '#lib/engine/goals.ts';
 import { isOperationType } from '#lib/engine/operations.ts';
 import { inPeriod, resolvePeriod } from '#lib/period.ts';
 import type { YearMetrics } from '#lib/engine/types.ts';
-import { loadGoals } from '#lib/server/goals.ts';
+import { loadGoalNotes, loadGoals } from '#lib/server/goals.ts';
 import { getDb, listAccounts, loadOperations } from '#lib/server/store.ts';
 import type { PageServerLoad } from './$types';
 
@@ -91,7 +91,7 @@ export const load: PageServerLoad = ({ url, locals, cookies }) => {
 	};
 
 	// Objetivos del año en curso (RF-26), frente a la parte del año ya transcurrida.
-	const goals = { year: currentYear, elapsed: yearFraction(currentYear, today), rows: goalProgress(state.years.get(currentYear), loadGoals(getDb(), portfolioId, currentYear)) };
+	const goals = { year: currentYear, elapsed: yearFraction(currentYear, today), rows: goalProgress(state.years.get(currentYear), loadGoals(getDb(), portfolioId, currentYear)), notes: loadGoalNotes(getDb(), portfolioId, currentYear) };
 
 	return { portfolioId, accounts: columns, summary, goals, currentYear, years, year: period.year, period: period.key, pastYears, rows, warnings: warnings.length, saved, metricsOpen: METRICS[cookies.get(METRICS_COOKIE) ?? ''] ?? null, showTotals: cookies.get('acumulados') !== '0' };
 };

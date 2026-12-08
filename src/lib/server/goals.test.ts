@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { DatabaseSync } from 'node:sqlite';
 import { openDatabase } from './db.ts';
-import { goalYears, loadGoals, saveGoals } from './goals.ts';
+import { GOAL_NOTE_MAX, goalYears, loadGoalNotes, loadGoals, saveGoals } from './goals.ts';
 
 // Todos los datos de estas pruebas son inventados.
 let db: DatabaseSync;
@@ -16,7 +16,7 @@ const audits = () => db.prepare(`SELECT action, before_json AS before, after_jso
 describe('objetivos anuales', () => {
 	it('guarda los objetivos tecleados, por cartera y año, con auditoría', () => {
 		const result = saveGoals(db, 1, 2031, { capital: '1.200,50', netYield: '480', fees: '', desconocida: '7' });
-		expect(result).toEqual({ ok: true, goals: { capital: 120050, netYield: 48000 } });
+		expect(result).toEqual({ ok: true, goals: { capital: 120050, netYield: 48000 }, notes: {} });
 		expect(loadGoals(db, 1, 2031)).toEqual({ capital: 120050, netYield: 48000 });
 		expect(loadGoals(db, 1, 2030)).toEqual({});
 		expect(loadGoals(db, 2, 2031)).toEqual({});
@@ -47,5 +47,18 @@ describe('objetivos anuales', () => {
 		expect(loadGoals(db, 1, 2031)).toEqual({ gross: 30000 });
 		expect(saveGoals(db, 9, 2031, { gross: '1' }).ok).toBe(false);
 		expect(saveGoals(db, 1, 31, { gross: '1' }).ok).toBe(false);
+	});
+
+	it('guarda un comentario por objetivo, de hasta GOAL_NOTE_MAX caracteres, y solo si hay objetivo', () => {
+		const long = 'x'.repeat(250);
+		expect(saveGoals(db, 1, 2031, { gross: '300', note_gross: '  Subidas previstas  ', capital: '1000', note_capital: long })).toMatchObject({ ok: true, notes: { gross: 'Subidas previstas', capital: long } });
+		expect(loadGoalNotes(db, 1, 2031)).toEqual({ capital: long, gross: 'Subidas previstas' });
+		// Cambiar solo el comentario también se guarda y deja rastro.
+		saveGoals(db, 1, 2031, { gross: '300', note_gross: 'Otra razón', capital: '1000' });
+		expect(loadGoalNotes(db, 1, 2031)).toEqual({ gross: 'Otra razón' });
+		expect(JSON.parse(audits().at(-1)!.after)).toEqual({ year: 2031, gross: 30000, capital: 100000, notes: { gross: 'Otra razón' } });
+		expect(saveGoals(db, 1, 2031, { note_fees: 'Sin objetivo' })).toMatchObject({ ok: false, errors: [expect.stringMatching(/necesita un objetivo/)] });
+		expect(saveGoals(db, 1, 2031, { gross: '1', note_gross: 'y'.repeat(GOAL_NOTE_MAX + 1) })).toMatchObject({ ok: false });
+		expect(loadGoals(db, 1, 2031)).toEqual({ gross: 30000, capital: 100000 });
 	});
 });

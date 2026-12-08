@@ -103,7 +103,8 @@
 		<label>
 			Dividendo anual estimado
 			<input name="dividendEstimate" value={value('dividendEstimate', num4(s?.dividendEstimate))} inputmode="decimal" />
-			<small>Por acción, en su moneda y sin extraordinarios. Si el valor tiene calendario de dividendos, se recalcula al cambiarlo.</small>
+			<small>Por acción, en su moneda y sin extraordinarios. Si el valor tiene calendario de dividendos, se recalcula al cambiarlo.{#if s}
+				<a href="/dividendos/{s.id}">Editar su calendario</a>{/if}</small>
 		</label>
 		<label>
 			Retención en origen (%)

@@ -94,7 +94,7 @@ Los importes monetarios se guardan como decimales exactos con su moneda, nunca e
 ### 5.6 Métricas anuales y objetivos
 
 - **RF-25** Por año y cartera: aumento de capital, ingresos brutos, gastos, rendimiento bruto, rendimiento neto y compras netas, calculados por fecha de la operación.
-- **RF-26** Objetivos del año en curso por métrica, con % de consecución y comparación con la fracción de año transcurrida.
+- **RF-26** Objetivos del año en curso por métrica, con % de consecución, comparación con la fracción de año transcurrida y un comentario opcional que explica cada objetivo.
 
 ### 5.7 Valores en estudio
 

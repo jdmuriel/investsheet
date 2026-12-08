@@ -373,5 +373,12 @@ UPDATE security SET dividend_estimate = (SELECT CASE WHEN e.same THEN e.annual E
 WHERE id IN (SELECT id FROM estimate WHERE same OR (rate_from IS NOT NULL AND rate_to IS NOT NULL));
 DROP TABLE estimate;
 `
+	},
+	{
+		version: 14,
+		sql: `
+-- Comentario explicativo de cada objetivo anual (hasta GOAL_NOTE_MAX caracteres).
+ALTER TABLE goal ADD COLUMN note TEXT;
+`
 	}
 ];

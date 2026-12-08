@@ -31,7 +31,7 @@
 	<p class="ok">Objetivos de {data.year} guardados.</p>
 {/if}
 
-<p class="note">Importes en EUR. Una métrica en blanco se queda sin objetivo y no aparece en el listado de movimientos. El de gastos es un tope: lo deseable es no alcanzarlo.</p>
+<p class="note">Importes en EUR. Una métrica en blanco se queda sin objetivo y no aparece en el listado de movimientos. El de gastos es un tope: lo deseable es no alcanzarlo. El comentario explica el objetivo (hasta {data.noteMax} caracteres) y sale al pasar por encima de la métrica en el listado de movimientos.</p>
 
 <form method="POST" action="?/guardar&cartera={data.portfolioId}&anio={data.year}">
 	<input type="hidden" name="year" value={data.year} />
@@ -43,6 +43,7 @@
 					<th>Objetivo de {data.year}</th>
 					<th class="r">Conseguido en {data.year}</th>
 					<th class="r">Conseguido en {data.year - 1}</th>
+					<th>Comentario</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -52,6 +53,7 @@
 						<td><input name={m.key} value={value(m.key, m.goal)} inputmode="decimal" size="12" aria-label="Objetivo de {m.label}" /></td>
 						<td class="r">{eur(m.actual)}</td>
 						<td class="r">{eur(m.previous)}</td>
+						<td><textarea name={m.noteKey} value={form?.raw?.[m.noteKey] ?? m.note} maxlength={data.noteMax} rows="2" cols="40" aria-label="Comentario del objetivo de {m.label}"></textarea></td>
 					</tr>
 				{/each}
 			</tbody>
@@ -103,12 +105,14 @@
 	}
 	input,
 	select,
+	textarea,
 	button {
 		font: inherit;
 		padding: 0.25rem 0.4rem;
 	}
 	input,
-	select {
+	select,
+	textarea {
 		border: 1px solid var(--line);
 		border-radius: 4px;
 		background: var(--bg);
@@ -116,6 +120,14 @@
 	}
 	input {
 		text-align: right;
+	}
+	textarea {
+		display: block;
+		min-width: 16rem;
+		resize: vertical;
+	}
+	td:has(textarea) {
+		white-space: normal;
 	}
 	.errors {
 		color: var(--neg);

@@ -1,4 +1,4 @@
-name: Desplegar
+name: Desplegar en Fly
 
 on:
   push:
@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: desplegar
+  group: desplegar-fly
   cancel-in-progress: false
 
 jobs:

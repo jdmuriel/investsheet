@@ -307,7 +307,7 @@ Hoy funcionan las capas 1 y 3. La descarga genera una copia consistente con `VAC
 ### 8.3 Entornos y despliegue
 
 - **Local**: `npm run dev` sobre `data/invest.db` (o la carpeta que indique `DATA_DIR`). Sin esa base, arranca con una vacía; para trabajar con datos reales se usa una copia descargada de producción, que nunca se versiona. Las pruebas crean bases en memoria con datos inventados.
-- **Producción**: la acción `.github/workflows/desplegar.yml` hace `flyctl deploy --remote-only` con cada cambio en `main` que no sea solo documentación, usando un *token* de despliegue guardado como secreto del repositorio. Las migraciones de esquema se aplican al arrancar, cada una en su transacción. No se hace una copia antes de migrar: la red de seguridad es la instantánea diaria del volumen, y conviene descargar una copia antes de desplegar un cambio de esquema delicado.
+- **Producción**: la acción `.github/workflows/desplegar-fly.yml` hace `flyctl deploy --remote-only` con cada cambio en `main` que no sea solo documentación, usando un *token* de despliegue guardado como secreto del repositorio. Las migraciones de esquema se aplican al arrancar, cada una en su transacción. No se hace una copia antes de migrar: la red de seguridad es la instantánea diaria del volumen, y conviene descargar una copia antes de desplegar un cambio de esquema delicado.
 
 ## 9. Migración y validación
 

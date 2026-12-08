@@ -9,6 +9,7 @@ import config from '../../../scripts/legacy-config.json' with { type: 'json' };
 import type { Goals } from '../engine/goals.ts';
 import { DEFAULT_PARAMS, type SelectionParams } from '../engine/selection.ts';
 import { goalsFromReference, type SheetCell, type SheetRows } from '../engine/log-export.ts';
+import { syncDividendEstimate } from './dividends.ts';
 import { readSheets } from './legacy-sheet.ts';
 
 const aliases: Record<string, string> = config.tickerAliases;
@@ -250,6 +251,7 @@ export function applyExtras(db: DatabaseSync, extras: SheetExtras, date: string)
 			}
 			if (s.months && !hasSchedule.get(id)) {
 				insSchedule.run(id, date, s.currency, JSON.stringify(s.months));
+				syncDividendEstimate(db, id);
 				summary.schedules++;
 			}
 		}

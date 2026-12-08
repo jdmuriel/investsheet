@@ -103,7 +103,7 @@
 		<label>
 			Dividendo anual estimado
 			<input name="dividendEstimate" value={value('dividendEstimate', num4(s?.dividendEstimate))} inputmode="decimal" />
-			<small>Por acción y en su moneda. Solo se usa para la RPD si el valor no tiene calendario de dividendos.</small>
+			<small>Por acción, en su moneda y sin extraordinarios. Si el valor tiene calendario de dividendos, se recalcula al cambiarlo.</small>
 		</label>
 		<label>
 			Retención en origen (%)

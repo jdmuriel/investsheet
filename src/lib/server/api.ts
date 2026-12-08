@@ -9,7 +9,7 @@ import type { RawInput } from '../engine/form.ts';
 import { OPERATION_TYPES, type BuiltOperation } from '../engine/operations.ts';
 import { MICRO } from '../engine/types.ts';
 import { annualDividend } from '../engine/dividends.ts';
-import { currentSchedules, listChanges, updateChangeCurrency } from './dividends.ts';
+import { currentSchedules, listChanges, updateChange } from './dividends.ts';
 import { deleteSecurity, listSecurityRecords, saveAccount, saveSecurity, securityFields } from './masters.ts';
 import { deleteOperation, getOperation, saveOperation, type SubmitResult } from './operations.ts';
 import { listAccounts, listSecurities, loadOperations, type Account, type OperationRow } from './store.ts';
@@ -49,7 +49,7 @@ export function apiIndex(db: DatabaseSync): ApiResponse {
 			'GET /api/v1/valores': 'Valores conocidos, con moneda, retenciones y si están activos.',
 			'PATCH /api/v1/valores/{ticker}': 'Cambia solo los datos enviados de un valor: name, priceTicker, country, currency, sector, supersector, zone, tier, active, reinvest, whtSourcePct y whtDestPct (en porcentaje, 15 = 15 %), targetPrice y dividendEstimate (en la moneda del valor). zone es una de España, EE. UU., Resto del mundo; tier, T1, T2, T3 o null.',
 			'GET /api/v1/cambios-dividendo?valor=': 'Cambios de dividendo anotados (dividendo anual anterior y nuevo, moneda y cambio).',
-			'PATCH /api/v1/cambios-dividendo/{id}': 'Corrige la moneda («currency») y, si se quiere, el cambio («fxRate») de un cambio de dividendo; sin fxRate se toma el del día.',
+			'PATCH /api/v1/cambios-dividendo/{id}': 'Corrige la moneda («currency»), la fecha («date», AAAA-MM-DD) o las dos de un cambio de dividendo y, si se quiere, el cambio («fxRate»); sin fxRate se toma el del BCE en la fecha del cambio. Si el cambio creó una versión del calendario en su fecha, se mueve con él.',
 			'DELETE /api/v1/valores/{ticker}?confirm=1': 'Borra un valor que no usa ninguna operación (un ticker mal tecleado). Uno con historia se marca inactivo.',
 			'GET /api/v1/carteras/{cartera}/estado?fecha=AAAA-MM-DD': 'Saldos, capital, resultado del año, posiciones y métricas anuales a una fecha (por defecto, hoy).',
 			'GET /api/v1/carteras/{cartera}/operaciones?desde=&hasta=&tipo=&valor=&cuenta=&texto=&limite=': 'Operaciones que cumplen los filtros; las más recientes si hay más que el límite (50 por defecto).',
@@ -346,12 +346,14 @@ export function apiDividendChanges(db: DatabaseSync, ticker: string | null): Api
 
 export function apiPatchDividendChange(db: DatabaseSync, id: number, body: unknown): ApiResponse {
 	if (body == null || typeof body !== 'object' || Array.isArray(body)) return problem(422, 'El cuerpo debe ser un objeto JSON.', { errors: [] });
-	const { currency, fxRate, ...rest } = body as Record<string, unknown>;
-	const errors = Object.keys(rest).map((k) => `Campo desconocido: «${k}». Solo se corrigen «currency» y «fxRate».`);
-	if (typeof currency !== 'string') errors.push('Falta «currency».');
+	const { currency, fxRate, date, ...rest } = body as Record<string, unknown>;
+	const errors = Object.keys(rest).map((k) => `Campo desconocido: «${k}». Solo se corrigen «currency», «fxRate» y «date».`);
+	if (currency != null && typeof currency !== 'string') errors.push('«currency» debe ser un código de moneda.');
+	if (date != null && typeof date !== 'string') errors.push('«date» debe ser AAAA-MM-DD.');
+	if (currency == null && date == null) errors.push('Indica «currency», «date» o los dos.');
 	if (fxRate != null && typeof fxRate !== 'number') errors.push('«fxRate» debe ser un número.');
 	if (errors.length) return problem(422, 'El cambio de dividendo no es válido.', { errors });
-	const result = updateChangeCurrency(db, id, currency as string, fxRate as number | undefined);
+	const result = updateChange(db, id, { currency: currency as string | undefined, fxRate: fxRate as number | undefined, date: date as string | undefined });
 	if (!result.ok) return problem(result.errors[0].includes('no existe') ? 404 : 422, 'El cambio de dividendo no es válido.', { errors: result.errors });
 	const { securityId: _, ...change } = result.change;
 	return ok({ saved: true, ...change });

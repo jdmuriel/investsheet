@@ -56,6 +56,27 @@ export function scheduleVersions(db: DatabaseSync, securityId: number): StoredSc
 	return (db.prepare('SELECT valid_from AS validFrom, currency, months_json AS json FROM dividend_schedule WHERE security_id = ? ORDER BY valid_from').all(securityId) as { validFrom: string; currency: string; json: string }[]).map((v) => ({ validFrom: v.validFrom, currency: v.currency, months: months(v.json) }));
 }
 
+/**
+ * Pone el dividendo anual estimado del valor al de su calendario vigente (la última versión), en la moneda del valor,
+ * para que los dos digan lo mismo; si el calendario va en otra moneda, se pasa con el último cambio de cada una.
+ * Sin calendario, o sin cambio para pasarlo, el estimado se queda como estaba. La migración 13 hace el mismo cálculo.
+ */
+export function syncDividendEstimate(db: DatabaseSync, securityId: number): void {
+	const security = db.prepare('SELECT currency FROM security WHERE id = ?').get(securityId) as { currency: string | null } | undefined;
+	const latest = scheduleVersions(db, securityId).at(-1);
+	if (!security || !latest) return;
+	const annual = annualDividend(latest.months);
+	const target = security.currency ?? latest.currency;
+	let estimate = annual;
+	if (target !== latest.currency) {
+		const from = fxOn(db, latest.currency, '9999-12-31');
+		const to = fxOn(db, target, '9999-12-31');
+		if (!from || !to) return;
+		estimate = Math.round((annual / from.rate) * to.rate * 1e4) / 1e4;
+	}
+	db.prepare('UPDATE security SET dividend_estimate = ? WHERE id = ?').run(estimate, securityId);
+}
+
 const sameSchedule = (a: StoredSchedule, b: { currency: string; months: number[] }) => a.currency === b.currency && a.months.every((m, i) => m === (b.months[i] ?? 0));
 
 /**
@@ -126,6 +147,7 @@ export function saveSchedule(db: DatabaseSync, securityId: number, fields: Recor
 			db.prepare('DELETE FROM dividend_schedule WHERE security_id = ? AND valid_from = ?').run(securityId, v.validFrom);
 			audit(db, 'dividend_schedule', securityId, 'delete', { ...v, removedBy: changeId, removedFor: date }, null);
 		}
+		syncDividendEstimate(db, securityId);
 		db.exec('COMMIT');
 		return { ok: true, changeId };
 	} catch (e) {
@@ -156,6 +178,7 @@ export function deleteChange(db: DatabaseSync, id: number): boolean {
 			const restored = db.prepare('INSERT INTO dividend_schedule (security_id, valid_from, currency, months_json) VALUES (?,?,?,?) ON CONFLICT DO NOTHING').run(before.securityId, v.validFrom, v.currency, JSON.stringify(v.months));
 			if (restored.changes) audit(db, 'dividend_schedule', before.securityId, 'create', null, { validFrom: v.validFrom, currency: v.currency, months: v.months, restoredFrom: id });
 		}
+		syncDividendEstimate(db, before.securityId);
 		db.exec('COMMIT');
 		return true;
 	} catch (e) {
@@ -170,24 +193,49 @@ export function deleteScheduleVersion(db: DatabaseSync, securityId: number, vali
 	if (!version) return false;
 	db.prepare('DELETE FROM dividend_schedule WHERE security_id = ? AND valid_from = ?').run(securityId, validFrom);
 	audit(db, 'dividend_schedule', securityId, 'delete', version, null);
+	syncDividendEstimate(db, securityId);
 	return true;
 }
 
+export interface ChangeFix {
+	currency?: string;
+	fxRate?: number;
+	date?: string;
+}
+
 /**
- * Corrige la moneda y el cambio de un cambio de dividendo ya anotado (por ejemplo, uno importado de la hoja con la
- * moneda equivocada). Sin `fxRate` se toma el cambio de la moneda en la fecha del cambio; en euros es siempre 1.
+ * Corrige la moneda, el cambio o la fecha de un cambio de dividendo ya anotado (por ejemplo, uno importado de la hoja
+ * con la moneda o el año equivocados). Sin `fxRate` se toma el cambio de la moneda en la fecha del cambio (la nueva,
+ * si cambia); en euros es siempre 1. Si el cambio creó una versión del calendario en su fecha, la versión se mueve con él.
  */
-export function updateChangeCurrency(db: DatabaseSync, id: number, currency: string, fxRate?: number): { ok: true; change: DividendChange } | { ok: false; errors: string[] } {
+export function updateChange(db: DatabaseSync, id: number, fix: ChangeFix): { ok: true; change: DividendChange } | { ok: false; errors: string[] } {
 	const before = listChanges(db).find((c) => c.id === id);
 	if (!before) return { ok: false, errors: ['Ese cambio de dividendo no existe.'] };
-	const code = currency.trim().toUpperCase();
+	const code = (fix.currency ?? before.currency).trim().toUpperCase();
 	if (!/^[A-Z]{3}$/.test(code)) return { ok: false, errors: ['La moneda debe ser un código de tres letras, como USD.'] };
-	let rate = code === 'EUR' ? 1 : fxRate;
-	if (rate == null) rate = fxOn(db, code, before.date)?.rate;
-	if (rate == null) return { ok: false, errors: [`No hay tipo de cambio de ${code} en ${before.date}: indícalo.`] };
+	const date = (fix.date ?? before.date).trim();
+	if (!isDate(date)) return { ok: false, errors: ['La fecha debe ser AAAA-MM-DD.'] };
+	let rate = code === 'EUR' ? 1 : fix.fxRate;
+	if (rate == null) rate = fxOn(db, code, date)?.rate;
+	if (rate == null) return { ok: false, errors: [`No hay tipo de cambio de ${code} en ${date}: indícalo.`] };
 	if (!Number.isFinite(rate) || rate <= 0) return { ok: false, errors: ['El cambio debe ser un número positivo.'] };
-	db.prepare('UPDATE dividend_change SET currency = ?, fx_rate = ? WHERE id = ?').run(code, rate, id);
-	const after = listChanges(db).find((c) => c.id === id)!;
-	audit(db, 'dividend_change', id, 'update', before, after);
-	return { ok: true, change: after };
+	const versions = scheduleVersions(db, before.securityId);
+	const own = date === before.date ? undefined : versions.find((v) => v.validFrom === before.date && v.currency === before.currency && annualDividend(v.months) === before.newAnnual);
+	if (own && versions.some((v) => v.validFrom === date)) return { ok: false, errors: [`El calendario ya tiene una versión con fecha ${date}: no se puede mover allí la de este cambio.`] };
+	db.exec('BEGIN IMMEDIATE');
+	try {
+		db.prepare('UPDATE dividend_change SET currency = ?, fx_rate = ?, date = ? WHERE id = ?').run(code, rate, date, id);
+		const after = listChanges(db).find((c) => c.id === id)!;
+		audit(db, 'dividend_change', id, 'update', before, after);
+		if (own) {
+			db.prepare('UPDATE dividend_schedule SET valid_from = ? WHERE security_id = ? AND valid_from = ?').run(date, before.securityId, before.date);
+			audit(db, 'dividend_schedule', before.securityId, 'update', own, { ...own, validFrom: date, movedWithChange: id });
+			syncDividendEstimate(db, before.securityId);
+		}
+		db.exec('COMMIT');
+		return { ok: true, change: after };
+	} catch (e) {
+		db.exec('ROLLBACK');
+		throw e;
+	}
 }

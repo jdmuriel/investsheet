@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { DatabaseSync } from 'node:sqlite';
 import { openDatabase } from './db.ts';
 import { MIGRATIONS } from './migrations.ts';
-import { currentSchedules, deleteChange, deleteScheduleVersion, listChanges, saveSchedule, scheduleVersions } from './dividends.ts';
+import { currentSchedules, deleteChange, deleteScheduleVersion, listChanges, saveSchedule, scheduleVersions, syncDividendEstimate, updateChange } from './dividends.ts';
 import { fxOn, latestFx, latestQuotes, marketStatus, refreshFx, refreshPrices, saveManualPrice, savePrice } from './market.ts';
 
 // Todos los datos de estas pruebas son inventados.
@@ -188,5 +188,80 @@ describe('calendario y cambios de dividendo', () => {
 		expect(saveSchedule(db, ACME, { date: '2030-02-01', change: '1', ...months({ 6: '1' }) })).toMatchObject({ ok: false });
 		expect(saveSchedule(db, ACME, { date: 'ayer', ...months({ 1: '-1' }) })).toMatchObject({ ok: false });
 		expect(saveSchedule(db, 99, { date: '2030-01-01' }).ok).toBe(false);
+	});
+});
+
+describe('dividendo estimado', () => {
+	const estimate = (id: number) => (db.prepare('SELECT dividend_estimate AS e FROM security WHERE id = ?').get(id) as { e: number | null }).e;
+
+	it('sigue al calendario vigente al guardarlo, al anotar o borrar un cambio y al borrar una versión', () => {
+		db.exec('UPDATE security SET dividend_estimate = 9 WHERE id = 1');
+		saveSchedule(db, ACME, { date: '2030-01-01', ...months({ 1: '0,5', 7: '0,5' }) });
+		expect(estimate(ACME)).toBe(1);
+		saveSchedule(db, ACME, { date: '2030-06-01', change: '1', ...months({ 1: '0,6', 7: '0,65' }) });
+		expect(estimate(ACME)).toBe(1.25);
+		deleteChange(db, listChanges(db)[0].id);
+		expect(estimate(ACME)).toBe(1);
+		saveSchedule(db, ACME, { date: '2030-07-01', ...months({ 1: '0,7', 7: '0,7' }) });
+		expect(estimate(ACME)).toBe(1.4);
+		deleteScheduleVersion(db, ACME, '2030-07-01');
+		expect(estimate(ACME)).toBe(1);
+		// Sin calendario, el estimado tecleado se respeta.
+		db.exec('UPDATE security SET dividend_estimate = 2 WHERE id = 2');
+		syncDividendEstimate(db, USCO);
+		expect(estimate(USCO)).toBe(2);
+	});
+
+	it('con el calendario en otra moneda, lo pasa a la del valor con el último cambio', () => {
+		db.exec(`INSERT INTO fx_rate (currency, date, rate) VALUES ('USD', '2030-01-01', 1.1), ('USD', '2030-02-01', 1.25), ('GBP', '2030-02-01', 0.8)`);
+		saveSchedule(db, ACME, { date: '2030-01-01', currency: 'USD', ...months({ 3: '0,5', 9: '0,5' }) });
+		expect(estimate(ACME)).toBe(0.8);
+		saveSchedule(db, UKCO, { date: '2030-01-01', currency: 'USD', ...months({ 3: '1' }) });
+		expect(estimate(UKCO)).toBe(0.64);
+	});
+
+	it('la migración 13 hace el mismo cálculo que syncDividendEstimate', () => {
+		db.exec(`INSERT INTO fx_rate (currency, date, rate) VALUES ('USD', '2030-02-01', 1.25), ('GBP', '2030-02-01', 0.8)`);
+		saveSchedule(db, ACME, { date: '2030-01-01', currency: 'USD', ...months({ 3: '0,5', 9: '0,5' }) });
+		saveSchedule(db, USCO, { date: '2030-01-01', ...months({ 3: '0,3', 6: '0,3', 9: '0,3', 12: '0,3' }) });
+		saveSchedule(db, USCO, { date: '2030-05-01', change: '1', fxRate: '1,2', ...months({ 3: '0,3', 6: '0,33', 9: '0,33', 12: '0,33' }) });
+		saveSchedule(db, UKCO, { date: '2030-01-01', ...months({ 4: '0,1234567' }) });
+		const synced = [ACME, USCO, UKCO].map(estimate);
+		expect(synced).toEqual([0.8, 1.29, 0.123457]);
+		db.exec('UPDATE security SET dividend_estimate = 7');
+		db.exec(MIGRATIONS.find((m) => m.version === 13)!.sql);
+		expect([ACME, USCO, UKCO].map(estimate)).toEqual(synced);
+	});
+});
+
+describe('corrección de un cambio de dividendo', () => {
+	it('cambia la fecha y toma el cambio del BCE de la nueva; su versión del calendario se mueve con él', () => {
+		db.exec(`INSERT INTO fx_rate (currency, date, rate) VALUES ('USD', '2030-01-01', 1.1), ('USD', '2031-05-14', 1.13)`);
+		saveSchedule(db, USCO, { date: '2030-01-01', ...months({ 2: '0,25', 5: '0,25', 8: '0,25', 11: '0,25' }) });
+		saveSchedule(db, USCO, { date: '2030-05-14', change: '1', note: 'Sube', ...months({ 2: '0,26', 5: '0,26', 8: '0,26', 11: '0,26' }) });
+		const id = listChanges(db)[0].id;
+		const result = updateChange(db, id, { date: '2031-05-14' });
+		expect(result).toMatchObject({ ok: true, change: { date: '2031-05-14', oldAnnual: 1, newAnnual: 1.04, currency: 'USD', fxRate: 1.13, note: 'Sube' } });
+		expect(scheduleVersions(db, USCO).map((v) => v.validFrom)).toEqual(['2030-01-01', '2031-05-14']);
+		expect(currentSchedules(db, '2031-01-01').get(USCO)!.months[1]).toBe(0.25);
+		// Con fxRate indicado manda ese.
+		expect(updateChange(db, id, { date: '2031-05-15', fxRate: 1.2 })).toMatchObject({ ok: true, change: { date: '2031-05-15', fxRate: 1.2 } });
+	});
+
+	it('un cambio importado sin versión propia solo cambia de fecha; el calendario no se toca', () => {
+		db.exec(`INSERT INTO fx_rate (currency, date, rate) VALUES ('USD', '2030-01-01', 1.1)`);
+		saveSchedule(db, USCO, { date: '2031-11-14', ...months({ 2: '0,27', 5: '0,27', 8: '0,27', 11: '0,27' }) });
+		db.exec(`INSERT INTO dividend_change (id, security_id, date, old_annual, new_annual, currency, fx_rate) VALUES (7, 2, '2030-05-14', 1.04, 1.08, 'USD', 1.1)`);
+		expect(updateChange(db, 7, { date: '2031-05-14' })).toMatchObject({ ok: true, change: { date: '2031-05-14', oldAnnual: 1.04, newAnnual: 1.08, fxRate: 1.1 } });
+		expect(scheduleVersions(db, USCO).map((v) => v.validFrom)).toEqual(['2031-11-14']);
+	});
+
+	it('no mueve la versión a una fecha que ya tiene otra, ni acepta fechas no válidas', () => {
+		saveSchedule(db, ACME, { date: '2030-01-01', ...months({ 1: '1' }) });
+		saveSchedule(db, ACME, { date: '2030-03-01', change: '1', ...months({ 1: '2' }) });
+		const id = listChanges(db)[0].id;
+		expect(updateChange(db, id, { date: '2030-01-01' })).toMatchObject({ ok: false, errors: [expect.stringMatching(/ya tiene una versión/)] });
+		expect(updateChange(db, id, { date: '14/05/2030' })).toMatchObject({ ok: false });
+		expect(listChanges(db)[0].date).toBe('2030-03-01');
 	});
 });

@@ -355,5 +355,23 @@ CREATE UNIQUE INDEX operation_external_ref ON operation(external_ref) WHERE exte
 ALTER TABLE security ADD COLUMN isin TEXT;
 CREATE UNIQUE INDEX security_isin ON security(isin) WHERE isin IS NOT NULL;
 `
+	},
+	{
+		version: 13,
+		sql: `
+-- El dividendo anual estimado de un valor con calendario pasa a ser el de su calendario vigente (la última versión),
+-- en la moneda del valor; si el calendario va en otra, con el último cambio de cada una. Desde ahora se recalcula
+-- al cambiar el calendario (syncDividendEstimate, mismo cálculo). Ninguno de los dos incluye extraordinarios.
+CREATE TEMP TABLE estimate AS
+SELECT s.id, round((SELECT sum(j.value) FROM json_each(d.months_json) j), 6) AS annual,
+	coalesce(s.currency, d.currency) = d.currency AS same,
+	CASE WHEN d.currency = 'EUR' THEN 1 ELSE (SELECT rate FROM fx_rate WHERE currency = d.currency ORDER BY date DESC LIMIT 1) END AS rate_from,
+	CASE WHEN coalesce(s.currency, d.currency) = 'EUR' THEN 1 ELSE (SELECT rate FROM fx_rate WHERE currency = coalesce(s.currency, d.currency) ORDER BY date DESC LIMIT 1) END AS rate_to
+FROM security s JOIN dividend_schedule d ON d.security_id = s.id
+WHERE d.valid_from = (SELECT max(valid_from) FROM dividend_schedule WHERE security_id = s.id);
+UPDATE security SET dividend_estimate = (SELECT CASE WHEN e.same THEN e.annual ELSE round(e.annual / e.rate_from * e.rate_to, 4) END FROM estimate e WHERE e.id = security.id)
+WHERE id IN (SELECT id FROM estimate WHERE same OR (rate_from IS NOT NULL AND rate_to IS NOT NULL));
+DROP TABLE estimate;
+`
 	}
 ];

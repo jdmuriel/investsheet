@@ -194,8 +194,19 @@ describe('monedas mal anotadas', () => {
 		expect(apiPatchDividendChange(db, 5, { currency: 'GBP' }).status).toBe(422); // sin cambio de la libra en esa fecha
 		expect(apiPatchDividendChange(db, 5, { currency: 'USD', oldAnnual: 1 }).status).toBe(422);
 		expect(apiPatchDividendChange(db, 9, { currency: 'USD' }).status).toBe(404);
+		expect(apiPatchDividendChange(db, 5, {}).status).toBe(422);
+		expect(apiPatchDividendChange(db, 5, { date: 20250610 }).status).toBe(422);
 		expect(apiDividendChanges(db, 'acme').body).toMatchObject([{ id: 5, currency: 'EUR' }]);
 		expect(db.prepare("SELECT count(*) AS n FROM audit_log WHERE entity = 'dividend_change'").get()).toMatchObject({ n: 2 });
+	});
+
+	it('corrige la fecha de un cambio de dividendo', () => {
+		db.exec(`
+			INSERT INTO fx_rate (currency, date, rate) VALUES ('USD', '2025-06-09', 1.14), ('USD', '2026-06-10', 1.16);
+			INSERT INTO dividend_change (id, security_id, date, old_annual, new_annual, currency, fx_rate) VALUES (5, 1, '2025-06-10', 3, 3.2, 'USD', 1.14);
+		`);
+		expect(apiPatchDividendChange(db, 5, { date: '2026-06-10' })).toMatchObject({ status: 200, body: { saved: true, date: '2026-06-10', currency: 'USD', fxRate: 1.16, oldAnnual: 3, newAnnual: 3.2 } });
+		expect(apiPatchDividendChange(db, 5, { date: 'mañana' }).status).toBe(422);
 	});
 
 	it('las retenciones de un valor se cambian en porcentaje', () => {

@@ -7,6 +7,9 @@
 
 	// Al cambiar de cartera se sigue en la misma pantalla, salvo en la ficha de una operación, que es de la cartera anterior.
 	const target = $derived(/^\/movimientos\/\d+/.test(page.url.pathname) ? '/movimientos' : page.url.pathname);
+	const versionTitle = $derived(
+		data.version.commit ? `Versión ${data.version.version} (${data.version.commit.slice(0, 7)})${data.version.builtAt ? `, desplegada el ${dateTime(data.version.builtAt)}` : ''}` : `Versión ${data.version.version}, servidor de desarrollo`
+	);
 	const kept = $derived(['periodo', 'fecha', 'anio'].filter((key) => page.url.searchParams.has(key)).map((key) => [key, page.url.searchParams.get(key)!]));
 </script>
 
@@ -32,11 +35,7 @@
 	{:else if data.portfolios.length === 1}
 		<span class="portfolio">{data.portfolios[0].name}</span>
 	{/if}
-	{#if data.version.commit}
-		<span class="version" title={data.version.builtAt ? `Versión desplegada el ${dateTime(data.version.builtAt)}` : 'Versión desplegada'}>{data.version.commit.slice(0, 7)}</span>
-	{:else}
-		<span class="version" title="Servidor de desarrollo">desarrollo</span>
-	{/if}
+	<span class="version" title={versionTitle}>v{data.version.version}</span>
 	<form method="POST" action="/auth/logout"><button>Salir</button></form>
 </header>
 <main>{@render children()}</main>
@@ -122,7 +121,6 @@
 	.version {
 		font-size: 12px;
 		color: var(--muted);
-		font-family: ui-monospace, monospace;
 	}
 	header.app button {
 		font: inherit;

@@ -28,7 +28,7 @@ Claude, you are the owner and long-term maintainer of this codebase, and its des
 
 ## Despliegue
 
-Cada cambio en `main` que no sea solo documentación despliega en Fly.io (`.github/workflows/desplegar-fly.yml`). Se trabaja en una rama y se fusiona en `main` solo con el visto bueno del propietario. Tras un cambio de esquema, la migración se aplica sola al arrancar. Un *push* a `main` hecho desde una sesión de Claude Code en la nube unas veces lanza la acción y otras no: tras el *push*, mirar si aparece una ejecución de `desplegar-fly.yml`; solo si no aparece, lanzarla a mano (`workflow_dispatch`). En los dos casos, comprobar que la nueva versión responde.
+Cada cambio en `main` que no sea solo documentación despliega en Fly.io (`.github/workflows/desplegar-fly.yml`). Se trabaja en una rama y se fusiona en `main` solo con el visto bueno del propietario. Tras un cambio de esquema, la migración se aplica sola al arrancar. **Versión**: semántica, en `package.json`, y se ve en la cabecera. Cada cambio que se vaya a desplegar la sube antes de fusionarlo (`npm version <parche|menor|mayor> --no-git-tag-version`, que actualiza también `package-lock.json`): parche para correcciones y retoques, menor para funciones nuevas, mayor si cambia de forma incompatible la API, el MCP o el formato de las copias. Anotarla en la línea del diario. Un *push* a `main` hecho desde una sesión de Claude Code en la nube unas veces lanza la acción y otras no: tras el *push*, mirar si aparece una ejecución de `desplegar-fly.yml`; solo si no aparece, lanzarla a mano (`workflow_dispatch`). En los dos casos, comprobar que la nueva versión responde.
 
 ## Convenciones
 

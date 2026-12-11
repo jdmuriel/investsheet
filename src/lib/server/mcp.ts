@@ -5,7 +5,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { handleMessage, SUPPORTED_VERSIONS, type Response as RpcResponse } from '../mcp/protocol.ts';
 import type { Backend, Reply } from '../mcp/tools.ts';
-import { apiDelete, apiIndex, apiOperation, apiOperations, apiSave, apiSecurities, apiState, findPortfolio } from './api.ts';
+import { apiDelete, apiIndex, apiSaveDividendSchedule, apiOperation, apiOperations, apiSave, apiSecurities, apiState, findPortfolio } from './api.ts';
 import { getOperation } from './operations.ts';
 
 export function serverBackend(db: DatabaseSync): Backend {
@@ -26,7 +26,8 @@ export function serverBackend(db: DatabaseSync): Backend {
 			const record = getOperation(db, id);
 			return record ? apiSave(db, record.portfolioId, id, body) : { status: 404, body: { error: 'Operación no encontrada.' } };
 		},
-		remove: (id) => apiDelete(db, id, true)
+		remove: (id) => apiDelete(db, id, true),
+		saveSchedule: (ticker, body, isChange) => apiSaveDividendSchedule(db, ticker, body, isChange)
 	};
 }
 

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { DatabaseSync } from 'node:sqlite';
-import { apiCreateAccount, apiDelete, apiDeleteSecurity, apiDividendChanges, apiIndex, apiPatchDividendChange, apiPatchSecurity, apiOperation, apiOperations, apiSave, apiSecurities, apiState, findPortfolio } from './api.ts';
+import { apiCreateAccount, apiDelete, apiDeleteSecurity, apiDividendChanges, apiIndex, apiPatchDividendChange, apiPatchSecurity, apiSaveDividendSchedule, apiOperation, apiOperations, apiSave, apiSecurities, apiState, findPortfolio } from './api.ts';
 import { apiTokenValid } from './auth.ts';
 import { openDatabase } from './db.ts';
 
@@ -198,6 +198,33 @@ describe('monedas mal anotadas', () => {
 		expect(apiPatchDividendChange(db, 5, { date: 20250610 }).status).toBe(422);
 		expect(apiDividendChanges(db, 'acme').body).toMatchObject([{ id: 5, currency: 'EUR' }]);
 		expect(db.prepare("SELECT count(*) AS n FROM audit_log WHERE entity = 'dividend_change'").get()).toMatchObject({ n: 2 });
+	});
+
+	it('anota un cambio de dividendo con el nuevo importe por pago o con los doce meses', () => {
+		db.exec(`
+			INSERT INTO security (id, ticker, currency) VALUES (2, 'USCO', 'USD');
+			INSERT INTO fx_rate (currency, date, rate) VALUES ('USD', '2030-05-01', 1.1);
+		`);
+		// Sin calendario no hay meses de los que partir.
+		expect(apiSaveDividendSchedule(db, 'usco', { date: '2030-05-14', perPayment: 0.26 }, true)).toMatchObject({ status: 422, body: { errors: [expect.stringContaining('envía «months»')] } });
+		const base = [0, 0.25, 0, 0, 0.25, 0, 0, 0.25, 0, 0, 0.25, 0];
+		expect(apiSaveDividendSchedule(db, 'USCO', { date: '2030-01-01', months: base, note: 'x' }, false).status).toBe(422); // sin cambio no hay nota
+		expect(apiSaveDividendSchedule(db, 'USCO', { date: '2030-01-01', months: base }, false)).toMatchObject({ status: 201, body: { saved: true, change: null, schedule: { currency: 'USD', annual: 1 } } });
+
+		const preview = apiSaveDividendSchedule(db, 'USCO', { date: '2030-05-14', perPayment: '0,26', url: 'https://ejemplo.test', dryRun: true }, true);
+		expect(preview).toMatchObject({ status: 200, body: { saved: false, schedule: { months: [0, 0.26, 0, 0, 0.26, 0, 0, 0.26, 0, 0, 0.26, 0], annual: 1.04 }, change: { id: null, oldAnnual: 1, newAnnual: 1.04, fxRate: 1.1, changePct: 4 } } });
+		expect(apiDividendChanges(db, 'USCO').body).toEqual([]);
+
+		expect(apiSaveDividendSchedule(db, 'USCO', { date: '2030-05-14', perPayment: 0.26, url: 'https://ejemplo.test' }, true)).toMatchObject({ status: 201, body: { saved: true, change: { id: expect.any(Number), newAnnual: 1.04, url: 'https://ejemplo.test' } } });
+		expect(apiDividendChanges(db, 'USCO').body).toMatchObject([{ date: '2030-05-14', oldAnnual: 1, newAnnual: 1.04, currency: 'USD', fxRate: 1.1 }]);
+		expect(apiSecurities(db).body).toMatchObject(expect.arrayContaining([expect.objectContaining({ ticker: 'USCO', dividendEstimate: 1.04 })]));
+
+		expect(apiSaveDividendSchedule(db, 'USCO', { date: '2030-06-01', months: Array(12).fill(0.1), fxRate: 1.2 }, true)).toMatchObject({ status: 201, body: { change: { oldAnnual: 1.04, newAnnual: 1.2, fxRate: 1.2 } } });
+		expect(apiSaveDividendSchedule(db, 'USCO', { date: '2030-07-01', perPayment: 0.1 }, true).status).toBe(422); // el anual no cambia
+		expect(apiSaveDividendSchedule(db, 'USCO', { date: '2030-07-01', months: [1, 2] }, true).status).toBe(422);
+		expect(apiSaveDividendSchedule(db, 'USCO', { date: '2030-07-01', months: base, perPayment: 1 }, true).status).toBe(422);
+		expect(apiSaveDividendSchedule(db, 'USCO', { date: '2030-07-01', perPayment: 1, oldAnnual: 3 }, true).status).toBe(422);
+		expect(apiSaveDividendSchedule(db, 'NADA', { date: '2030-07-01', perPayment: 1 }, true).status).toBe(404);
 	});
 
 	it('corrige la fecha de un cambio de dividendo', () => {

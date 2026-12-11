@@ -153,7 +153,7 @@ describe('tipos de cambio', () => {
 
 describe('calendario y cambios de dividendo', () => {
 	it('la primera versión del calendario no es un cambio', () => {
-		expect(saveSchedule(db, ACME, { date: '2030-01-01', ...months({ 1: '0,20', 7: '0,30' }) })).toEqual({ ok: true, changeId: null });
+		expect(saveSchedule(db, ACME, { date: '2030-01-01', ...months({ 1: '0,20', 7: '0,30' }) })).toMatchObject({ ok: true, changeId: null, change: null });
 		expect(currentSchedules(db).get(ACME)).toMatchObject({ validFrom: '2030-01-01', currency: 'EUR' });
 		expect(currentSchedules(db).get(ACME)!.months.slice(0, 7)).toEqual([0.2, 0, 0, 0, 0, 0, 0.3]);
 		expect(listChanges(db)).toEqual([]);

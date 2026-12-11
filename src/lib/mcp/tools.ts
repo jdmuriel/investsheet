@@ -24,6 +24,8 @@ export interface Backend {
 	/** Alta (`id` nulo, en `portfolio`) o sustitución de una operación; el cuerpo es el de la API. */
 	save(portfolio: string | null, id: number | null, body: Record<string, unknown>): Reply;
 	remove(id: number): Reply;
+	/** Cambio de dividendo (`isChange`) o versión del calendario sin cambio; el cuerpo es el de la API. */
+	saveSchedule(ticker: string, body: Record<string, unknown>, isChange: boolean): Reply;
 }
 
 export interface ToolResult {
@@ -180,6 +182,39 @@ export const TOOLS: Tool[] = [
 		inputSchema: { type: 'object', properties: { id, confirm: { type: 'boolean', description: 'Debe ser true.' } }, required: ['id', 'confirm'] },
 		annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
 		run: (a, b) => (a.confirm === true ? reply(b.remove(Number(a.id))) : fail('Para borrar hay que pasar "confirm": true.'))
+	},
+	{
+		name: 'save_dividend_change',
+		title: 'Anotar un cambio de dividendo',
+		description: [
+			'Anota un cambio de dividendo anunciado (subida, recorte o cambio de calendario): crea la versión del calendario de dividendos previstos desde «date» y deja constancia del dividendo anual anterior y el nuevo.',
+			'El calendario nuevo va como «perPayment» (el nuevo dividendo por pago, en los mismos meses que el calendario vigente; mira «dividendSchedule» en list_securities) o como «months» (12 importes por acción, de enero a diciembre, en la moneda del valor). Si el valor no tiene calendario, «months» es obligatorio; mira en search_operations en qué meses cobra.',
+			'Con "change": false solo guarda el calendario, sin anotar cambio: para la primera versión de un valor sin calendario (con una fecha anterior a la del cambio) o para corregir el reparto por meses.',
+			'«fxRate» no se inventa: sin él se usa el del BCE en esa fecha. Sin "save": true solo valida y enseña lo que haría: compruébalo con el usuario y repite con "save": true.'
+		].join(' '),
+		inputSchema: {
+			type: 'object',
+			properties: {
+				security: { type: 'string', description: 'Ticker.' },
+				date: { type: 'string', description: 'AAAA-MM-DD: la del anuncio.' },
+				perPayment: { type: 'number', description: 'Nuevo dividendo por acción de cada pago, en la moneda del valor.' },
+				months: { type: 'array', items: { type: 'number' }, minItems: 12, maxItems: 12, description: 'Importe por acción de cada mes, de enero a diciembre (0 si no paga).' },
+				change: { type: 'boolean', description: 'Por defecto true. false: solo el calendario, sin anotar cambio de dividendo.' },
+				currency: { type: 'string', description: 'Solo con "change": false; por defecto, la del valor.' },
+				fxRate: { type: 'number', description: 'Unidades de la moneda por euro en esa fecha (opcional).' },
+				url: { type: 'string', description: 'Enlace al anuncio (opcional).' },
+				note: { type: 'string', description: 'Nota (opcional).' },
+				save: { type: 'boolean', description: 'true para guardarlo de verdad; por defecto solo se valida.' }
+			},
+			required: ['security', 'date']
+		},
+		annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+		run: (a, b) => {
+			const ticker = text(a, 'security');
+			if (!ticker) return fail('Falta el valor («security»).');
+			const { security: _, change, save, ...body } = a;
+			return reply(b.saveSchedule(ticker, { ...body, dryRun: save !== true }, change !== false));
+		}
 	},
 	{
 		name: 'get_dividends',

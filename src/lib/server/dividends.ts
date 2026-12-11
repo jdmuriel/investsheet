@@ -46,7 +46,15 @@ export function listChanges(db: DatabaseSync): DividendChange[] {
 		.all() as unknown as DividendChange[];
 }
 
-export type ScheduleResult = { ok: true; changeId: number | null } | { ok: false; errors: string[] };
+/** Lo que guarda (o guardaría, en una prueba) `saveSchedule`: la versión del calendario y, si es un cambio, el cambio. */
+export interface ScheduleSaved {
+	version: StoredSchedule;
+	change: { date: string; oldAnnual: number; newAnnual: number; currency: string; fxRate: number; url: string | null; note: string | null } | null;
+	/** Versiones posteriores quitadas porque repetían el calendario anterior. */
+	removed: string[];
+}
+
+export type ScheduleResult = ({ ok: true; changeId: number | null } & ScheduleSaved) | { ok: false; errors: string[] };
 
 const audit = (db: DatabaseSync, entity: string, id: number, action: string, before: unknown, after: unknown) =>
 	db.prepare('INSERT INTO audit_log (entity, entity_id, action, before_json, after_json) VALUES (?,?,?,?,?)').run(entity, id, action, before == null ? null : JSON.stringify(before), after == null ? null : JSON.stringify(after));
@@ -87,8 +95,9 @@ const sameSchedule = (a: StoredSchedule, b: { currency: string; months: number[]
  * Las versiones posteriores que solo repetían el calendario anterior se quitan, porque si no volverían a ponerlo
  * (por ejemplo, la importada de la hoja ante un cambio fechado unos días antes); quedan en la auditoría con el
  * cambio que las quitó, para restaurarlas si ese cambio se borra.
+ * Con `dryRun` lo hace todo dentro de la transacción y la deshace: devuelve lo que se guardaría.
  */
-export function saveSchedule(db: DatabaseSync, securityId: number, fields: Record<string, string>): ScheduleResult {
+export function saveSchedule(db: DatabaseSync, securityId: number, fields: Record<string, string>, options: { dryRun?: boolean } = {}): ScheduleResult {
 	const security = db.prepare('SELECT ticker, currency FROM security WHERE id = ?').get(securityId) as { ticker: string; currency: string | null } | undefined;
 	if (!security) return { ok: false, errors: ['El valor no existe.'] };
 	const errors: string[] = [];
@@ -133,14 +142,16 @@ export function saveSchedule(db: DatabaseSync, securityId: number, fields: Recor
 		}
 	}
 
+	const url = (fields.url ?? '').trim() || null;
+	const note = (fields.note ?? '').trim() || null;
+	const change = isChange ? { date, oldAnnual, newAnnual, currency, fxRate, url, note } : null;
 	db.exec('BEGIN IMMEDIATE');
 	try {
 		db.prepare('INSERT INTO dividend_schedule (security_id, valid_from, currency, months_json) VALUES (?,?,?,?) ON CONFLICT (security_id, valid_from) DO UPDATE SET currency = excluded.currency, months_json = excluded.months_json').run(securityId, date, currency, JSON.stringify(amounts));
 		audit(db, 'dividend_schedule', securityId, replaced ? 'update' : 'create', replaced ?? before, { validFrom: date, currency, months: amounts });
 		let changeId: number | null = null;
-		if (isChange) {
-			const change = { date, oldAnnual, newAnnual, currency, fxRate, url: (fields.url ?? '').trim() || null, note: (fields.note ?? '').trim() || null };
-			changeId = Number(db.prepare('INSERT INTO dividend_change (security_id, date, old_annual, new_annual, currency, fx_rate, url, note) VALUES (?,?,?,?,?,?,?,?)').run(securityId, date, oldAnnual, newAnnual, currency, fxRate, change.url, change.note).lastInsertRowid);
+		if (change) {
+			changeId = Number(db.prepare('INSERT INTO dividend_change (security_id, date, old_annual, new_annual, currency, fx_rate, url, note) VALUES (?,?,?,?,?,?,?,?)').run(securityId, date, oldAnnual, newAnnual, currency, fxRate, url, note).lastInsertRowid);
 			audit(db, 'dividend_change', changeId, 'create', null, { ticker: security.ticker, ...change });
 		}
 		for (const v of stale) {
@@ -148,8 +159,8 @@ export function saveSchedule(db: DatabaseSync, securityId: number, fields: Recor
 			audit(db, 'dividend_schedule', securityId, 'delete', { ...v, removedBy: changeId, removedFor: date }, null);
 		}
 		syncDividendEstimate(db, securityId);
-		db.exec('COMMIT');
-		return { ok: true, changeId };
+		db.exec(options.dryRun ? 'ROLLBACK' : 'COMMIT');
+		return { ok: true, changeId: options.dryRun ? null : changeId, version: { validFrom: date, currency, months: amounts }, change, removed: stale.map((v) => v.validFrom) };
 	} catch (e) {
 		db.exec('ROLLBACK');
 		throw e;

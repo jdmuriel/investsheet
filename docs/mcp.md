@@ -22,6 +22,7 @@ Nombres y parámetros en inglés; descripciones en español.
 | `add_operation` | Alta. **Sin `save: true` solo valida** y enseña el resultado (el `dryRun` de la API). |
 | `update_operation` | Sustituye una operación (todos los campos); sin `save`, solo valida. |
 | `delete_operation` | Borra; exige `confirm: true`. |
+| `save_dividend_change` | Cambio de dividendo anunciado (`security`, `date` y `perPayment` o `months`; `fxRate`, `url` y `note` opcionales). Con `change: false`, solo el calendario, sin cambio: la primera versión de un valor sin calendario o una corrección del reparto. **Sin `save: true` solo valida.** Es el `POST /api/v1/cambios-dividendo` (o el `PUT …/calendario`) de la API. |
 | `get_dividends` | Cobros por `year`, `quarter` o `month` (huecos a cero) con bruto, retenciones, gastos, neto, variación (`changePct`) y acumulado; desglose por `security`, `account`, `portfolio` o `type` (como mucho `maxGroups`, el resto en «Otros»); `portfolio: "all"`; `includeReturns` suma devoluciones de prima y ventas de derechos, como «Cobrado» en el cuadro. |
 
 Los gráficos los dibuja quien llama (Claude) con los datos de `get_dividends`.

@@ -214,7 +214,11 @@ export class MyInvestorClient {
 	}
 }
 
-// ——— Sesiones de importación, en memoria ———
+// ——— Sesiones de importación ———
+// El acceso a MyInvestor (cliente con su token, credenciales a la espera del código, firma pendiente) vive solo en
+// memoria y caduca a los 30 minutos sin uso: solo hace falta para descargar. Lo descargado y lo tecleado en la
+// revisión se guardan además en la base (`import_review`, `saveReview`), porque revisar lleva tiempo y entretanto la
+// máquina puede pararse por inactividad o reiniciarse con un despliegue.
 
 export interface ImportSession {
 	id: string;
@@ -232,23 +236,66 @@ export interface ImportSession {
 }
 
 const TTL = 30 * 60_000;
+/** Días que se conserva una revisión sin usarla. */
+export const REVIEW_DAYS = 7;
 const sessions = new Map<string, ImportSession>();
 
-export function getSession(id: string | undefined): ImportSession | null {
+const blankSession = (id: string): ImportSession => ({ id, expires: Date.now() + TTL, client: null, pending: null, accounts: [], signature: null, snapshot: null, appAccountId: null, perShare: {} });
+const reviewCutoff = () => new Date(Date.now() - REVIEW_DAYS * 86_400_000).toISOString();
+
+/**
+ * Sesión de importación de una cookie. Si ya no está en memoria (caducó o se reinició la máquina) pero queda su
+ * revisión en la base, se rehace sin acceso a MyInvestor: se puede seguir revisando e importar, no descargar.
+ */
+export function getSession(db: DatabaseSync, id: string | undefined): ImportSession | null {
 	const now = Date.now();
 	for (const [key, s] of sessions) if (s.expires < now) sessions.delete(key);
-	const s = id ? sessions.get(id) : undefined;
+	db.prepare('DELETE FROM import_review WHERE updated_at < ?').run(reviewCutoff());
+	if (!id) return null;
+	let s = sessions.get(id);
+	const review = db.prepare('SELECT snapshot_json, account_id, per_share_json FROM import_review WHERE id = ?').get(id) as
+		| { snapshot_json: string; account_id: number; per_share_json: string }
+		| undefined;
+	if (review) {
+		db.prepare('UPDATE import_review SET updated_at = ? WHERE id = ?').run(new Date(now).toISOString(), id);
+		if (!s?.snapshot) {
+			s ??= blankSession(id);
+			s.snapshot = JSON.parse(review.snapshot_json) as MiSnapshot;
+			s.appAccountId = review.account_id;
+			s.perShare = JSON.parse(review.per_share_json) as Record<string, number>;
+			sessions.set(id, s);
+		}
+	} else if (s?.snapshot) {
+		// La revisión caducó o se borró la cuenta de destino: no se sigue con lo que quede en memoria.
+		s.snapshot = null;
+		s.appAccountId = null;
+		s.perShare = {};
+	}
 	if (!s) return null;
 	s.expires = now + TTL;
 	return s;
 }
 export function newSession(): ImportSession {
-	const s: ImportSession = { id: randomUUID(), expires: Date.now() + TTL, client: null, pending: null, accounts: [], signature: null, snapshot: null, appAccountId: null, perShare: {} };
+	const s = blankSession(randomUUID());
 	sessions.set(s.id, s);
 	return s;
 }
-export function endSession(id: string | undefined): void {
-	if (id) sessions.delete(id);
+export function endSession(db: DatabaseSync, id: string | undefined): void {
+	if (!id) return;
+	sessions.delete(id);
+	db.prepare('DELETE FROM import_review WHERE id = ?').run(id);
+}
+/** Guarda en la base la revisión de la sesión (lo descargado, la cuenta y los dividendos por acción), o la borra si no hay. */
+export function saveReview(db: DatabaseSync, s: ImportSession): void {
+	if (!s.snapshot || s.appAccountId == null) {
+		db.prepare('DELETE FROM import_review WHERE id = ?').run(s.id);
+		return;
+	}
+	db.prepare(
+		`INSERT INTO import_review (id, snapshot_json, account_id, per_share_json, updated_at) VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT (id) DO UPDATE SET snapshot_json = excluded.snapshot_json, account_id = excluded.account_id,
+			per_share_json = excluded.per_share_json, updated_at = excluded.updated_at`
+	).run(s.id, JSON.stringify(s.snapshot), s.appAccountId, JSON.stringify(s.perShare), new Date().toISOString());
 }
 
 // ——— Propuestas y alta ———

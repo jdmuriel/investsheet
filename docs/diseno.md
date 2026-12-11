@@ -99,7 +99,7 @@ selection_review_item(review_id, security_id, list, position, price, currency)
 
 Los parámetros de la selección (máximos por *tier* y umbrales) van en `setting`.
 
-Importación de extractos (migración 12; [myinvestor.md](myinvestor.md)): `operation.external_ref` (referencia única del movimiento importado) y `security.isin` (único).
+Importación de extractos (migración 12; [myinvestor.md](myinvestor.md)): `operation.external_ref` (referencia única del movimiento importado) y `security.isin` (único). La revisión de una importación de MyInvestor en curso (migración 15) se guarda en `import_review(id, snapshot_json, account_id, per_share_json, updated_at)`, por sesión de importación.
 
 Servidor de autorización del conector MCP (migración 10; §7):
 
@@ -126,6 +126,9 @@ oauth_token(hash, grant_id, kind, expires_at)                     -- kind: acces
 | 10 | Tablas OAuth |
 | 11 | Devuelve a su día los precios de la hoja guardados con la fecha al revés (mes/día leído como día/mes) |
 | 12 | `operation.external_ref` y `security.isin`, para la importación de extractos |
+| 13 | El dividendo estimado de cada valor con calendario pasa a ser la suma de su calendario vigente |
+| 14 | `goal.note`, comentario de cada objetivo |
+| 15 | `import_review`: la revisión de una importación de MyInvestor sobrevive a la parada de la máquina |
 
 Puntos de diseño:
 

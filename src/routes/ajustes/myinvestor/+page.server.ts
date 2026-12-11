@@ -11,6 +11,8 @@ import {
 	rememberAccount,
 	rememberChoices,
 	rememberedAccount,
+	REVIEW_DAYS,
+	saveReview,
 	suggestedFrom,
 	today,
 	type ImportChoice,
@@ -20,16 +22,19 @@ import { getDb, listAccounts, listSecurities } from '#lib/server/store.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 const COOKIE = 'myinvestor';
-const cookieOptions = { path: '/ajustes/myinvestor', httpOnly: true, sameSite: 'lax' as const, maxAge: 30 * 60 };
+/** La cookie dura lo que la revisión guardada (`REVIEW_DAYS` sin usarla) y se renueva en cada uso. */
+const cookieOptions = { path: '/ajustes/myinvestor', httpOnly: true, sameSite: 'lax' as const, maxAge: REVIEW_DAYS * 86_400 };
 
 /** Tipos que se pueden elegir para un movimiento que no se reconoce. */
 const CHOOSABLE = ['APORTACION', 'RETIRADA', 'INTERESES', 'GASTOS', 'DIVIDENDOS', 'VENTADERECHOS', 'DEVOLUCIONPRIMA', 'INGRESOPROMOCION', 'PERDIDASFONDOS', 'COMPENSACIONFONDOS'] as const;
 
 function session(cookies: Cookies): ImportSession | null {
-	return getSession(cookies.get(COOKIE));
+	const s = getSession(getDb(), cookies.get(COOKIE));
+	if (s) cookies.set(COOKIE, s.id, cookieOptions);
+	return s;
 }
 function startSession(cookies: Cookies): ImportSession {
-	endSession(cookies.get(COOKIE));
+	endSession(getDb(), cookies.get(COOKIE));
 	const s = newSession();
 	cookies.set(COOKIE, s.id, cookieOptions);
 	return s;
@@ -107,20 +112,20 @@ export const actions: Actions = {
 		try {
 			const result = await s.client.login(user, password);
 			if (result.status === 'error') {
-				endSession(s.id);
+				endSession(getDb(), s.id);
 				return fail(400, { error: result.message });
 			}
 			if (result.status === 'code') s.pending = { user, password, processId: result.processId };
 			else s.accounts = await s.client.accounts();
 		} catch (e) {
-			endSession(s.id);
+			endSession(getDb(), s.id);
 			return fail(502, { error: `No se ha podido entrar en MyInvestor: ${message(e)}` });
 		}
 	},
 
 	codigo: async ({ request, cookies }) => {
 		const s = session(cookies);
-		if (!s?.client || !s.pending) return fail(400, { error: 'La sesión ha caducado: vuelve a entrar.' });
+		if (!s?.client || !s.pending) return fail(400, { error: 'El acceso a MyInvestor ha caducado: vuelve a entrar.' });
 		const code = String((await request.formData()).get('codigo') ?? '');
 		try {
 			const result = await s.client.confirm(s.pending.user, s.pending.password, s.pending.processId, code);
@@ -135,7 +140,7 @@ export const actions: Actions = {
 	descargar: async ({ request, cookies, locals }) => {
 		const portfolioId = portfolioFrom(locals);
 		const s = session(cookies);
-		if (!s?.client?.loggedIn) return fail(400, { error: 'La sesión ha caducado: vuelve a entrar.' });
+		if (!s?.client?.loggedIn) return fail(400, { error: 'El acceso a MyInvestor ha caducado: vuelve a entrar.' });
 		const data = await request.formData();
 		const account = s.accounts.find((a) => a.id === data.get('cuenta'));
 		const appAccountId = Number(data.get('destino'));
@@ -151,6 +156,7 @@ export const actions: Actions = {
 				s.snapshot = result.snapshot;
 				s.appAccountId = appAccountId;
 				s.perShare = {};
+				saveReview(getDb(), s);
 				return;
 			}
 			if (!result.methods.includes('INAPP')) return fail(400, { error: `MyInvestor pide una firma que no se sabe hacer (${result.methods.join(', ') || 'sin método'}). Prueba con una fecha más reciente.` });
@@ -163,10 +169,10 @@ export const actions: Actions = {
 
 	firmado: async ({ cookies }) => {
 		const s = session(cookies);
-		if (!s?.client?.loggedIn || !s.signature) return fail(400, { error: 'La sesión ha caducado: vuelve a entrar.' });
+		if (!s?.client?.loggedIn || !s.signature) return fail(400, { error: 'El acceso a MyInvestor ha caducado: vuelve a entrar.' });
 		const pending = s.signature;
 		const account = s.accounts.find((a) => a.id === pending.accountId);
-		if (!account) return fail(400, { error: 'La sesión ha caducado: vuelve a entrar.' });
+		if (!account) return fail(400, { error: 'El acceso a MyInvestor ha caducado: vuelve a entrar.' });
 		try {
 			const status = await s.client.signatureStatus(pending.requestId);
 			if (status !== 'COMPLETE') return fail(400, { error: status === 'PENDING' ? 'Todavía no está aprobada en la aplicación de MyInvestor.' : `La firma ha quedado como «${status}»: vuelve a descargar.` });
@@ -176,6 +182,7 @@ export const actions: Actions = {
 			s.snapshot = result.snapshot;
 			s.appAccountId = pending.appAccountId;
 			s.perShare = {};
+			saveReview(getDb(), s);
 		} catch (e) {
 			return fail(502, { error: `No se han podido descargar los movimientos: ${message(e)}` });
 		}
@@ -199,12 +206,13 @@ export const actions: Actions = {
 		s.snapshot = snapshot;
 		s.appAccountId = appAccountId;
 		s.perShare = {};
+		saveReview(getDb(), s);
 		rememberAccount(getDb(), snapshot.account.id, appAccountId);
 	},
 
 	importar: async ({ request, cookies }) => {
 		const s = session(cookies);
-		if (!s?.snapshot || s.appAccountId == null) return fail(400, { error: 'La sesión ha caducado: vuelve a descargar.' });
+		if (!s?.snapshot || s.appAccountId == null) return fail(400, { error: `No queda ninguna descarga en revisión (se descarta tras ${REVIEW_DAYS} días sin usarla): vuelve a descargar.` });
 		const db = getDb();
 		const account = db.prepare('SELECT portfolio_id FROM account WHERE id = ?').get(s.appAccountId) as { portfolio_id: number } | undefined;
 		if (!account) return fail(400, { error: 'La cuenta ya no existe.' });
@@ -212,15 +220,17 @@ export const actions: Actions = {
 		const choices = readChoices(data, true);
 		if (!choices.length) return fail(400, { error: 'No has marcado ninguna.' });
 		s.perShare = readPerShare(data);
+		saveReview(db, s);
 		return { imported: importProposals(db, account.portfolio_id, s.appAccountId, s.snapshot, choices) };
 	},
 
 	/** Recuerda los valores elegidos y vuelve a calcular las propuestas, sin importar nada. */
 	recalcular: async ({ request, cookies }) => {
 		const s = session(cookies);
-		if (!s?.snapshot || s.appAccountId == null) return fail(400, { error: 'La sesión ha caducado: vuelve a descargar.' });
+		if (!s?.snapshot || s.appAccountId == null) return fail(400, { error: `No queda ninguna descarga en revisión (se descarta tras ${REVIEW_DAYS} días sin usarla): vuelve a descargar.` });
 		const data = await request.formData();
 		s.perShare = readPerShare(data);
+		saveReview(getDb(), s);
 		rememberChoices(getDb(), s.appAccountId, s.snapshot, readChoices(data, false));
 	},
 
@@ -230,11 +240,12 @@ export const actions: Actions = {
 			s.snapshot = null;
 			s.signature = null;
 			s.perShare = {};
+			saveReview(getDb(), s);
 		}
 	},
 
 	salir: async ({ cookies }) => {
-		endSession(cookies.get(COOKIE));
+		endSession(getDb(), cookies.get(COOKIE));
 		cookies.delete(COOKIE, { path: cookieOptions.path });
 	}
 };

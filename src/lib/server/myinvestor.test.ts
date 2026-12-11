@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { DatabaseSync } from 'node:sqlite';
 import type { MiSnapshot } from '../engine/myinvestor.ts';
 import { openDatabase } from './db.ts';
-import { importProposals, MyInvestorClient, proposals, suggestedFrom, type Fetch } from './myinvestor.ts';
+import { endSession, getSession, importProposals, MyInvestorClient, newSession, proposals, saveReview, suggestedFrom, type Fetch, type ImportSession } from './myinvestor.ts';
 
 // Todos los datos de estas pruebas son inventados.
 let db: DatabaseSync;
@@ -152,6 +152,41 @@ describe('propuestas e importación', () => {
 	it('no importa a una cuenta de otra cartera ni sin el tipo elegido', () => {
 		expect(importProposals(db, 1, 2, snapshot, [{ key: 'myinvestor:mov:F0' }]).failed[0].errors[0]).toMatch(/cartera/);
 		expect(importProposals(db, 1, 1, snapshot, [{ key: 'myinvestor:mov:F2' }]).failed[0].errors).toEqual(['Falta elegir el tipo.']);
+	});
+});
+
+describe('revisión guardada', () => {
+	// Una sesión que no está en memoria, como tras parar o reiniciar la máquina.
+	const lost = (id: string): ImportSession => ({ id, expires: 0, client: null, pending: null, accounts: [], signature: null, snapshot, appAccountId: 1, perShare: { F1: 0.5 } });
+
+	it('sigue disponible sin la sesión en memoria, sin acceso a MyInvestor', () => {
+		saveReview(db, lost('perdida'));
+		const s = getSession(db, 'perdida');
+		expect(s?.client).toBeNull();
+		expect([s?.snapshot?.flows.length, s?.appAccountId, s?.perShare]).toEqual([3, 1, { F1: 0.5 }]);
+	});
+
+	it('se borra al terminar y al quitar lo descargado', () => {
+		const s = newSession();
+		s.snapshot = snapshot;
+		s.appAccountId = 1;
+		saveReview(db, s);
+		s.snapshot = null;
+		saveReview(db, s);
+		expect(getSession(db, s.id)?.snapshot).toBeNull();
+		saveReview(db, lost('otra'));
+		endSession(db, 'otra');
+		expect(getSession(db, 'otra')).toBeNull();
+	});
+
+	it('caduca tras días sin usarla, también la que sigue en memoria', () => {
+		const s = newSession();
+		s.snapshot = snapshot;
+		s.appAccountId = 1;
+		saveReview(db, s);
+		db.prepare('UPDATE import_review SET updated_at = ?').run('2000-01-01T00:00:00.000Z');
+		expect(getSession(db, s.id)?.snapshot).toBeNull();
+		expect(db.prepare('SELECT count(*) AS n FROM import_review').get()).toEqual({ n: 0 });
 	});
 });
 

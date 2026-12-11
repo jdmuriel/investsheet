@@ -14,7 +14,7 @@ Ninguna exportación de MyInvestor trae el desglose de los dividendos: el `salid
 | Pieza | Fichero | Qué hace |
 |---|---|---|
 | Motor | `src/lib/engine/myinvestor.ts` | De lo descargado (`MiSnapshot`) a operaciones propuestas con los campos del formulario de alta. Puro, con pruebas |
-| Cliente y alta | `src/lib/server/myinvestor.ts` | Llamadas a la API, sesiones de importación en memoria, propuestas con los datos de la base y alta de las elegidas |
+| Cliente y alta | `src/lib/server/myinvestor.ts` | Llamadas a la API, sesiones de importación (acceso en memoria, revisión en la base), propuestas con los datos de la base y alta de las elegidas |
 | Pantalla | `src/routes/ajustes/myinvestor/` | Ajustes → «Importar desde MyInvestor»: entrar, elegir cuenta y fechas, revisar y guardar. `datos/` descarga lo bajado como JSON |
 | Script | `scripts/myinvestor.ts` (`npm run myinvestor -- salida.json [desde] [hasta]`) | La misma descarga desde el ordenador de casa, a un JSON que se sube en la pantalla |
 
@@ -129,7 +129,7 @@ Al pulsar «Importar las marcadas», el servidor recuerda los valores elegidos p
 
 ## Credenciales y captcha
 
-- La contraseña no se guarda: vive en la memoria del servidor hasta que se completa el acceso (como mucho 30 minutos). La sesión de importación (token de MyInvestor y lo descargado) también está solo en memoria, ligada a una *cookie* de la ruta, y se pierde si la máquina se para.
+- La contraseña no se guarda: vive en la memoria del servidor hasta que se completa el acceso (como mucho 30 minutos). La sesión de importación va ligada a una *cookie* de la ruta, que dura 7 días y se renueva con cada uso. El acceso a MyInvestor (su token y la firma pendiente) vive solo en memoria y caduca a los 30 minutos sin uso o al pararse la máquina; solo hace falta para descargar. Lo descargado, la cuenta de destino y los dividendos por acción tecleados se guardan en la base (`import_review`, migración 15) hasta «Volver», «Salir» o 7 días sin usarlos, para que una revisión larga no se pierda: Fly.io para la máquina a los pocos minutos sin peticiones, y un despliegue la reinicia. Hasta la 1.0.1 todo estaba en memoria e «Importar» fallaba tras una revisión de unos minutos.
 - MyInvestor puede pedir un captcha (`SECURITY_001`) al entrar desde un servidor. Entonces se descarga desde casa con `npm run myinvestor -- fichero.json 2026-01-01` y el fichero se sube en la misma pantalla. El fichero contiene datos reales: no se versiona.
 - **Primera prueba real** (2026-12-03 y 04): el acceso y la descarga funcionan. Los dividendos llegaban sin retenciones porque el concepto lleva los títulos («NOMBRE @ 3») y no se cruzaba con el evento, y porque los eventos solo cubren los últimos meses; resuelto con lo descrito arriba. Si algo no se entiende, guardar la descarga (JSON) para revisarla.
 - **Decisiones del propietario** (2026-12-04): los intereses de la cuenta se anotan con la retención calculada; los depósitos, como traspasos a una cuenta de depósitos de cada cartera; los dividendos con desglose calculado se marcan por defecto y lo dicen en sus notas.

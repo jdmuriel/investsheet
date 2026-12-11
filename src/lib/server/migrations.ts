@@ -380,5 +380,20 @@ DROP TABLE estimate;
 -- Comentario explicativo de cada objetivo anual (hasta GOAL_NOTE_MAX caracteres).
 ALTER TABLE goal ADD COLUMN note TEXT;
 `
+	},
+	{
+		version: 15,
+		sql: `
+-- Revisión de una importación de MyInvestor en curso: lo descargado, la cuenta de destino y los dividendos por acción
+-- tecleados, por sesión de importación (la cookie). En la base y no en memoria para que sobreviva a una revisión larga,
+-- a la parada de la máquina por inactividad y a un despliegue. Se borra al terminar o tras días sin usarla.
+CREATE TABLE import_review (
+	id TEXT PRIMARY KEY,
+	snapshot_json TEXT NOT NULL,
+	account_id INTEGER NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+	per_share_json TEXT NOT NULL DEFAULT '{}',
+	updated_at TEXT NOT NULL
+);
+`
 	}
 ];

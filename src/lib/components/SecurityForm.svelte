@@ -118,7 +118,7 @@
 	</div>
 	<label class="check"><input type="checkbox" name="reinvest" value="1" checked={checked('reinvest', s?.reinvest)} /> Reinvertir sus dividendos</label>
 	<label class="check"><input type="checkbox" name="active" value="1" checked={checked('active', s?.active)} /> Activo (se ofrece al dar de alta movimientos aunque no haya posición)</label>
-	<p><button>Guardar</button></p>
+	<p><button data-default>Guardar</button></p>
 </form>
 
 {#if s && s.uses === 0}

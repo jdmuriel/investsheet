@@ -421,7 +421,7 @@
 	{/if}
 
 	<div class="buttons">
-		<button class="primary">Guardar</button>
+		<button class="primary" data-default>Guardar</button>
 		{#if allowAnother}<button name="next" value="otra">Guardar y añadir otra</button>{/if}
 	</div>
 </form>

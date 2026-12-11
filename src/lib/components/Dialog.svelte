@@ -3,14 +3,35 @@
 
 	// Ventana emergente modal: se abre al montarse y avisa con `onclose` al cerrarse (✕, Esc o pulsando fuera).
 	// `wide` para formularios grandes; `fit` para contenidos pequeños, que fijan su propio ancho.
+	// Ctrl+Intro (⌘+Intro en Mac) pulsa el botón por defecto, el marcado con `data-default`.
 	let { title, onclose, wide = false, fit = false, children }: { title: string; onclose: () => void; wide?: boolean; fit?: boolean; children: Snippet } = $props();
 	let dialog: HTMLDialogElement | undefined = $state();
 	$effect(() => {
 		dialog?.showModal();
 	});
+
+	/**
+	 * Ctrl+Intro: envía con el botón por defecto. Si hay varios (varios formularios), el del formulario donde está
+	 * el foco; si no, el primero. Antes saca y devuelve el foco del campo, para que se complete como al salir de él.
+	 */
+	function onkeydown(e: KeyboardEvent) {
+		if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || e.isComposing || e.defaultPrevented || !dialog) return;
+		const buttons = [...dialog.querySelectorAll<HTMLButtonElement>('button[data-default]:not(:disabled)')];
+		const active = document.activeElement instanceof HTMLElement && dialog.contains(document.activeElement) ? document.activeElement : null;
+		const form = active?.closest('form');
+		const button = buttons.find((b) => form && b.form === form) ?? buttons[0];
+		if (!button) return;
+		e.preventDefault();
+		if (active && active !== button) {
+			active.blur();
+			active.focus();
+		}
+		if (button.form) button.form.requestSubmit(button);
+		else button.click();
+	}
 </script>
 
-<dialog bind:this={dialog} class:wide class:fit {onclose} onclick={(e) => e.target === dialog && dialog.close()}>
+<dialog bind:this={dialog} class:wide class:fit {onclose} {onkeydown} onclick={(e) => e.target === dialog && dialog.close()}>
 	<header>
 		<h2>{title}</h2>
 		<button type="button" class="close" aria-label="Cerrar" onclick={() => dialog?.close()}>✕</button>

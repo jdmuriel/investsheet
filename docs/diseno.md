@@ -273,8 +273,9 @@ Un selector de cartera en la cabecera fija a cuál se refiere todo lo demás. La
 | Máquina | `shared-cpu-1x`, 512 MB, una sola, en París (`cdg`); Madrid ya no admite recursos nuevos |
 | Volumen | 1 GB montado en `/data`, con retención de instantáneas de 30 días |
 | Parada y arranque | `auto_stop_machines = "stop"`, `auto_start_machines = true`, `min_machines_running = 0` |
-| Comprobación | `GET /health` cada 30 s |
+| Comprobación | `GET /health` cada 30 s; responde `ok` y el *commit* desplegado (`ok 41d8a95`), para comprobar un despliegue sin iniciar sesión |
 | Imagen | `Dockerfile` de dos etapas sobre `node:26-slim`; la de ejecución lleva solo `build/` (sin `node_modules`) |
+| Versión | El despliegue pasa el *commit* y la hora de construcción (`--build-arg APP_COMMIT` y `APP_BUILT_AT`), que quedan como variables de entorno; la cabecera muestra el *commit* corto junto a «Salir», sin enlace, con la fecha al pasar el ratón (`src/lib/server/version.ts`). En local pone «desarrollo» |
 | Dominio | `fly certs add invest.jdmuriel.com` y un registro CNAME de `invest` hacia el nombre `.fly.dev` de la aplicación |
 | Red | IPv4 compartida e IPv6, sin IP dedicada |
 

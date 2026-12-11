@@ -56,7 +56,7 @@ jobs:
           fi
 
       - name: Desplegar
-        run: flyctl deploy --remote-only --ha=false
+        run: flyctl deploy --remote-only --ha=false --build-arg APP_COMMIT="${{ github.sha }}" --build-arg APP_BUILT_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
       - name: Certificado del dominio
         run: |

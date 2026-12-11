@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import { dateTime } from '#lib/format.ts';
 	import type { LayoutProps } from './$types';
 
 	let { children, data }: LayoutProps = $props();
@@ -30,6 +31,11 @@
 		</form>
 	{:else if data.portfolios.length === 1}
 		<span class="portfolio">{data.portfolios[0].name}</span>
+	{/if}
+	{#if data.version.commit}
+		<span class="version" title={data.version.builtAt ? `Versión desplegada el ${dateTime(data.version.builtAt)}` : 'Versión desplegada'}>{data.version.commit.slice(0, 7)}</span>
+	{:else}
+		<span class="version" title="Servidor de desarrollo">desarrollo</span>
 	{/if}
 	<form method="POST" action="/auth/logout"><button>Salir</button></form>
 </header>
@@ -112,6 +118,11 @@
 		border-radius: 4px;
 		background: var(--bg);
 		color: var(--fg);
+	}
+	.version {
+		font-size: 12px;
+		color: var(--muted);
+		font-family: ui-monospace, monospace;
 	}
 	header.app button {
 		font: inherit;

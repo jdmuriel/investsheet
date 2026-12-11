@@ -54,7 +54,7 @@ describe('servidor MCP sobre la API', () => {
 		expect(init.result.protocolVersion).toBe('2025-06-18');
 		expect(mcpPost(db, { jsonrpc: '2.0', method: 'notifications/initialized' }, null)).toEqual({ status: 202 });
 		const list = mcpPost(db, [{ jsonrpc: '2.0', id: 2, method: 'tools/list' }], '2025-06-18').body as Rpc[];
-		expect(list[0].result.tools!.map((t) => t.name)).toEqual(['get_guide', 'list_securities', 'get_portfolio_state', 'search_operations', 'get_operation', 'add_operation', 'update_operation', 'delete_operation', 'record_dividend_change', 'set_dividend_schedule', 'get_dividends']);
+		expect(list[0].result.tools!.map((t) => t.name)).toEqual(['get_guide', 'list_securities', 'get_portfolio_state', 'search_operations', 'get_operation', 'add_operation', 'update_operation', 'delete_operation', 'record_dividend_change', 'set_dividend_schedule', 'get_dividend_changes', 'delete_dividend_change', 'get_dividends']);
 		expect(mcpPost(db, { jsonrpc: '2.0', id: 3, method: 'x' }, null).body).toMatchObject({ error: { code: -32601 } });
 		expect(mcpPost(db, {}, '1999-01-01').status).toBe(400);
 		expect(mcpPost(db, undefined, null).status).toBe(400);
@@ -88,6 +88,12 @@ describe('servidor MCP sobre la API', () => {
 		expect(call(db, 'record_dividend_change', { date: '2030-03-01', months: half(1) }).isError).toBe(true);
 		expect(call(db, 'record_dividend_change', { security: 'ACME', date: '2030-04-01', months: half(0.55) }).isError).toBe(true);
 		expect(call(db, 'set_dividend_schedule', { security: 'ACME', date: '2030-04-01', months: half(0.55), note: 'x' }).isError).toBe(true);
+
+		const [change] = call(db, 'get_dividend_changes', { security: 'acme' }).data;
+		expect(change).toMatchObject({ date: '2030-03-01', oldAnnual: 1, newAnnual: 1.1 });
+		expect(call(db, 'delete_dividend_change', { id: change.id }).isError).toBe(true);
+		expect(call(db, 'delete_dividend_change', { id: change.id, confirm: true }).data).toMatchObject({ deleted: true, schedule: { validFrom: '2030-01-01', annual: 1 } });
+		expect(call(db, 'get_dividend_changes', {}).data).toEqual([]);
 	});
 
 	it('get_dividends agrega todas las carteras sin el límite de 500', () => {

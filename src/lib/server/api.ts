@@ -9,7 +9,7 @@ import { parseDecimal, type RawInput } from '../engine/form.ts';
 import { OPERATION_TYPES, type BuiltOperation } from '../engine/operations.ts';
 import { MICRO } from '../engine/types.ts';
 import { annualDividend } from '../engine/dividends.ts';
-import { currentSchedules, listChanges, saveSchedule, updateChange } from './dividends.ts';
+import { currentSchedules, deleteChange, listChanges, saveSchedule, updateChange } from './dividends.ts';
 import { deleteSecurity, listSecurityRecords, saveAccount, saveSecurity, securityFields } from './masters.ts';
 import { deleteOperation, getOperation, saveOperation, type SubmitResult } from './operations.ts';
 import { listAccounts, listSecurities, loadOperations, type Account, type OperationRow } from './store.ts';
@@ -52,6 +52,7 @@ export function apiIndex(db: DatabaseSync): ApiResponse {
 			'PUT /api/v1/securities/{ticker}/dividend-schedule': 'Guarda el calendario de dividendos del valor desde «date» sin anotar un cambio de dividendo (la primera versión, o una corrección del reparto por meses): «months» (12 importes por acción, de enero a diciembre) y, si se quiere, «currency». Admite "dryRun": true.',
 			'GET /api/v1/dividend-changes?security=': 'Cambios de dividendo anotados (dividendo anual anterior y nuevo, moneda y cambio).',
 			'POST /api/v1/dividend-changes': 'Anota un cambio de dividendo anunciado: «security» (ticker), «date» (AAAA-MM-DD, la del anuncio) y «months», el calendario nuevo completo (12 importes por acción, de enero a diciembre; los meses de pago están en «dividendSchedule» de GET /api/v1/securities). Opcionales: «fxRate» (sin él, el del BCE en esa fecha), «url» y «note». Crea la versión del calendario en esa fecha y anota el dividendo anual anterior (el del calendario vigente) y el nuevo. Con "dryRun": true enseña lo que haría sin guardar.',
+			'DELETE /api/v1/dividend-changes/{id}?confirm=1': 'Borra un cambio de dividendo y deshace lo que hizo en el calendario (quita la versión que creó y repone las que quitó). Responde con el cambio borrado y el calendario que queda vigente. Para corregir un cambio mal anotado: borrarlo y anotarlo de nuevo.',
 			'PATCH /api/v1/dividend-changes/{id}': 'Corrige la moneda («currency»), la fecha («date», AAAA-MM-DD) o las dos de un cambio de dividendo y, si se quiere, el cambio («fxRate»); sin fxRate se toma el del BCE en la fecha del cambio. Si el cambio creó una versión del calendario en su fecha, se mueve con él.',
 			'GET /api/v1/portfolios/{portfolio}/state?date=AAAA-MM-DD': 'Saldos, capital, resultado del año, posiciones y métricas anuales a una fecha (por defecto, hoy).',
 			'GET /api/v1/portfolios/{portfolio}/operations?from=&to=&type=&security=&account=&text=&limit=': 'Operaciones que cumplen los filtros; las más recientes si hay más que el límite (50 por defecto).',
@@ -386,6 +387,20 @@ export function apiSaveDividendSchedule(db: DatabaseSync, ticker: string, body: 
 		},
 		dryRun ? 200 : 201
 	);
+}
+
+/**
+ * Borra un cambio de dividendo, como la papelera de la solapa «Cambios»: deshace también la versión del calendario
+ * que anotó y repone las que quitó. Responde con el cambio borrado y el calendario que queda vigente.
+ */
+export function apiDeleteDividendChange(db: DatabaseSync, id: number, confirmed: boolean): ApiResponse {
+	const change = listChanges(db).find((c) => c.id === id);
+	if (!change) return problem(404, 'Ese cambio de dividendo no existe.');
+	if (!confirmed) return problem(409, 'El borrado no se puede deshacer: repítelo con ?confirm=1.', { errors: [], warnings: [] });
+	deleteChange(db, id);
+	const { securityId, ...deleted } = change;
+	const schedule = currentSchedules(db).get(securityId);
+	return ok({ deleted: true, ...deleted, schedule: schedule ? { ...schedule, annual: annualDividend(schedule.months) } : null });
 }
 
 export function apiPatchDividendChange(db: DatabaseSync, id: number, body: unknown): ApiResponse {

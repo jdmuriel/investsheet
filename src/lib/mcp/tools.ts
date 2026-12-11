@@ -26,6 +26,9 @@ export interface Backend {
 	remove(id: number): Reply;
 	/** Cambio de dividendo (`isChange`) o versión del calendario sin cambio; el cuerpo es el de la API. */
 	saveSchedule(ticker: string, body: Record<string, unknown>, isChange: boolean): Reply;
+	/** Cambios de dividendo anotados, de un valor o de todos. */
+	dividendChanges(ticker: string | null): Reply;
+	removeDividendChange(id: number): Reply;
 }
 
 export interface ToolResult {
@@ -236,6 +239,22 @@ export const TOOLS: Tool[] = [
 		},
 		annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 		run: (a, b) => scheduleTool(a, b, false)
+	},
+	{
+		name: 'get_dividend_changes',
+		title: 'Cambios de dividendo anotados',
+		description: 'Histórico de cambios de dividendo, del más reciente al más antiguo: id, fecha, dividendo anual anterior y nuevo, moneda, cambio, enlace y nota. Sirve para comprobar uno recién anotado o encontrar el id de uno que haya que borrar.',
+		inputSchema: { type: 'object', properties: { security: { type: 'string', description: 'Ticker; sin él, los de todos los valores.' } } },
+		annotations: readOnly,
+		run: (a, b) => reply(b.dividendChanges(text(a, 'security') ?? null))
+	},
+	{
+		name: 'delete_dividend_change',
+		title: 'Borrar un cambio de dividendo',
+		description: 'Borra un cambio de dividendo y deshace lo que hizo en el calendario (quita la versión que creó y repone las que quitó). No se puede deshacer: úsala solo si el usuario lo pide, enseñándole antes el cambio (get_dividend_changes). Para corregir un cambio mal anotado, bórralo y anótalo de nuevo con record_dividend_change.',
+		inputSchema: { type: 'object', properties: { id: { type: 'integer', description: 'Id del cambio de dividendo.' }, confirm: { type: 'boolean', description: 'Debe ser true.' } }, required: ['id', 'confirm'] },
+		annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+		run: (a, b) => (a.confirm === true ? reply(b.removeDividendChange(Number(a.id))) : fail('Para borrar hay que pasar "confirm": true.'))
 	},
 	{
 		name: 'get_dividends',

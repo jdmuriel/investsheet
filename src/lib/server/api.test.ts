@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { DatabaseSync } from 'node:sqlite';
-import { apiCreateAccount, apiDelete, apiDeleteSecurity, apiDividendChanges, apiIndex, apiPatchDividendChange, apiPatchSecurity, apiSaveDividendSchedule, apiOperation, apiOperations, apiSave, apiSecurities, apiState, findPortfolio } from './api.ts';
+import { apiCreateAccount, apiDelete, apiDeleteDividendChange, apiDeleteSecurity, apiDividendChanges, apiIndex, apiPatchDividendChange, apiPatchSecurity, apiSaveDividendSchedule, apiOperation, apiOperations, apiSave, apiSecurities, apiState, findPortfolio } from './api.ts';
 import { apiTokenValid } from './auth.ts';
 import { openDatabase } from './db.ts';
 
@@ -225,6 +225,13 @@ describe('monedas mal anotadas', () => {
 		expect(apiSaveDividendSchedule(db, 'USCO', { date: '2030-07-01', months: quarterly(1), perPayment: 1 }, true).status).toBe(422);
 		expect(apiSaveDividendSchedule(db, 'USCO', { date: '2030-07-01', months: quarterly(1), currency: 'EUR' }, true).status).toBe(422);
 		expect(apiSaveDividendSchedule(db, 'NADA', { date: '2030-07-01', months: quarterly(1) }, true).status).toBe(404);
+
+		// Borrar el último cambio deshace su versión del calendario: vuelve a mandar el trimestral.
+		const last = (apiDividendChanges(db, 'USCO').body as Body[])[0];
+		expect(apiDeleteDividendChange(db, last.id, false).status).toBe(409);
+		expect(apiDeleteDividendChange(db, last.id, true)).toMatchObject({ status: 200, body: { deleted: true, id: last.id, ticker: 'USCO', newAnnual: 0.84, schedule: { validFrom: '2030-05-14', annual: 1.04 } } });
+		expect(apiDividendChanges(db, 'USCO').body).toHaveLength(1);
+		expect(apiDeleteDividendChange(db, last.id, true).status).toBe(404);
 	});
 
 	it('corrige la fecha de un cambio de dividendo', () => {

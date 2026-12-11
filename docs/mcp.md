@@ -24,6 +24,8 @@ Nombres y parámetros en inglés; descripciones en español.
 | `delete_operation` | Borra; exige `confirm: true`. |
 | `record_dividend_change` | Cambio de dividendo anunciado: `security`, `date` y `months` (el calendario nuevo completo, de enero a diciembre); `fxRate`, `url` y `note` opcionales. Crea la versión del calendario y anota el anual anterior y el nuevo. **Sin `save: true` solo valida.** Es el `POST /api/v1/dividend-changes`. |
 | `set_dividend_schedule` | Calendario de dividendos sin anotar cambio (`security`, `date`, `months` y, opcional, `currency`): el primero de un valor que no tiene, o una corrección del reparto. Sin `save: true` solo valida. Es el `PUT /api/v1/securities/{ticker}/dividend-schedule`. |
+| `get_dividend_changes` | Histórico de cambios de dividendo (de un valor con `security`, o de todos), con su `id`. |
+| `delete_dividend_change` | Borra un cambio de dividendo y deshace su versión del calendario; exige `confirm: true`. Para corregir uno mal anotado: borrarlo y volver a anotarlo. |
 | `get_dividends` | Cobros por `year`, `quarter` o `month` (huecos a cero) con bruto, retenciones, gastos, neto, variación (`changePct`) y acumulado; desglose por `security`, `account`, `portfolio` o `type` (como mucho `maxGroups`, el resto en «Otros»); `portfolio: "all"`; `includeReturns` suma devoluciones de prima y ventas de derechos, como «Cobrado» en el cuadro. |
 
 Los gráficos los dibuja quien llama (Claude) con los datos de `get_dividends`.

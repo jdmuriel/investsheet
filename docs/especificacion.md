@@ -227,7 +227,7 @@ La fuente de precios es la pieza de más riesgo: las API gratuitas cubren bien E
 | Coste en ventas | FIFO sobre el coste original, aplicado a todo el histórico |
 | Tipos de operación | Se mantienen los 25 actuales |
 | Fiscalidad | Fuera del diseño inicial |
-| Próximos dividendos | No hace falta calendario de cobros esperados; basta poder introducir operaciones en cualquier orden y por lotes |
+| Próximos dividendos | No hace falta un calendario de cobros esperados que mantener a mano; basta poder introducir operaciones en cualquier orden y por lotes. Revisado en diciembre de 2026: la solapa «Próximos dividendos» prevé los cobros del mes en curso y del siguiente a partir del calendario de dividendos y de la fecha del mismo cobro un año antes, sin datos nuevos que anotar |
 | Extractos de brokers | A medio plazo, para Degiro e Interactive Brokers |
 | Valor de mercado histórico | Foto al cierre de cada trimestre y de cada año |
 | *Tiers* | Límite por valor en miles de euros: España 6 / 4 / 1,5; resto 5 / 3 / 1 |
@@ -237,7 +237,7 @@ La fuente de precios es la pieza de más riesgo: las API gratuitas cubren bien E
 
 ## 12. Grado de avance
 
-Situación de cada requisito a 16 de noviembre de 2026. Los requisitos no cambian; esta tabla solo dice qué está hecho. Las tareas concretas están en el [plan](plan.md) y lo que difiere de la hoja en las [incidencias de la migración](incidencias-migracion.md).
+Situación de cada requisito a 11 de diciembre de 2026. Los requisitos no cambian; esta tabla solo dice qué está hecho. Las tareas concretas están en el [plan](plan.md) y lo que difiere de la hoja en las [incidencias de la migración](incidencias-migracion.md).
 
 | Requisitos | Asunto | Estado |
 |---|---|---|
@@ -254,7 +254,7 @@ Situación de cada requisito a 16 de noviembre de 2026. Los requisitos no cambia
 | RF-25, RF-26 | Métricas anuales y objetivos | Hecho. La fracción de año se mide por días |
 | RF-27 a RF-30 | Valores en estudio | Fase 3, sin empezar. El precio objetivo y el dividendo estimado ya están en la ficha del valor (los usa la selección) |
 | RF-31 a RF-36 | Selección mensual | Hecho (`/seleccion`): listas por zona y *tier* ordenables, cierre de revisión, histórico importado, máximos por *tier* y zona, línea resumen copiable, propuestas y elección. Variación coloreada (verde si sube, rojo si baja; claro si es reseñable, oscuro si es grande) y evolución del precio de cada valor en las revisiones, en una línea por fila (24 meses) que se despliega en un gráfico (hasta 5 años) con el objetivo, las compras y la tabla de las 24 últimas variaciones. Manejo con teclado y ficha del valor en ventana emergente |
-| RF-38 | Dividendos por mes y año | Hecho (`/dividendos`, solapa «Historial»): evolución del acumulado anual frente al año anterior con gráfico y fecha en que se supera, comparación de un mes con el mismo mes del año anterior con la causa de cada diferencia y texto para copiar, cobros de un valor desde 2014 y tabla completa; bruto, neto o por acción |
+| RF-38 | Dividendos por mes y año | Hecho (`/dividendos`, solapa «Historial»): evolución del acumulado anual frente al año anterior con gráfico y fecha en que se supera, comparación de un mes con el mismo mes del año anterior con la causa de cada diferencia y texto para copiar, cobros de un valor desde 2014 y tabla completa; bruto, neto o por acción. Solapa «Próximos dividendos»: lo cobrado y lo previsto este mes y el siguiente, con fecha de cobro real o estimada |
 | RF-40 | Crecimiento de dividendos | En parte: reparto mes a mes entre compras, dividendo por acción y tipo de cambio (vista Mes del historial); falta el resumen anual |
 | RF-37, RF-39, RF-42 | Informes y fotos de cartera | Fase 4, sin empezar |
 | RF-41 | Informe fiscal | Excluido |
@@ -265,4 +265,4 @@ Situación de cada requisito a 16 de noviembre de 2026. Los requisitos no cambia
 | RF-48 | Importación de todo el histórico | Hecho: operaciones, objetivos, precios, calendario y cambios de dividendo. Faltan las solapas de las fases 3 y 4 |
 | RF-49 | Exportación de validación | Hechas la de `Log` y la de `Control cartera`, con sus solapas de diferencias |
 
-Por fases (§10): la **fase 1** está completa salvo el alta por lotes (aplazada), la copia externa y el periodo en paralelo; la **fase 2**, salvo la exportación de validación de `Control cartera`; las **fases 3 y 4**, sin empezar.
+Por fases (§10): la **fase 1** está completa salvo el alta por lotes (aplazada) y el periodo en paralelo; la **fase 2**, completa; de la **fase 3** está hecha la selección mensual y faltan los valores en estudio y la copia externa automática (pasada a esta fase); de la **fase 4**, solo la importación desde MyInvestor.

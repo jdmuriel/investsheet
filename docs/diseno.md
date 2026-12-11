@@ -273,7 +273,7 @@ Un selector de cartera en la cabecera fija a cuál se refiere todo lo demás. La
 | Máquina | `shared-cpu-1x`, 512 MB, una sola, en París (`cdg`); Madrid ya no admite recursos nuevos |
 | Volumen | 1 GB montado en `/data`, con retención de instantáneas de 30 días |
 | Parada y arranque | `auto_stop_machines = "stop"`, `auto_start_machines = true`, `min_machines_running = 0` |
-| Comprobación | `GET /health` cada 30 s; responde `ok`, la versión y el *commit* desplegados (`ok 1.0.0 41d8a95`), para comprobar un despliegue sin iniciar sesión |
+| Comprobación | `GET /health` cada 30 s; responde `ok`, la versión y el *commit* desplegados (por ejemplo `ok 1.0.0 6f90699`), para comprobar un despliegue sin iniciar sesión |
 | Imagen | `Dockerfile` de dos etapas sobre `node:26-slim`; la de ejecución lleva solo `build/` (sin `node_modules`) |
 | Versión | Semántica, en `package.json` (cómo se sube: CLAUDE.md, Despliegue). La cabecera la muestra junto a «Salir» («v1.0.0»), con el *commit* y la fecha de despliegue al pasar el ratón: el despliegue los pasa a la imagen con `--build-arg APP_COMMIT` y `APP_BUILT_AT`, que quedan como variables de entorno (`src/lib/server/version.ts`) |
 | Dominio | `fly certs add invest.jdmuriel.com` y un registro CNAME de `invest` hacia el nombre `.fly.dev` de la aplicación |

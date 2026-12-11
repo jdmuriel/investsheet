@@ -1,6 +1,6 @@
 /**
  * Agregación de dividendos cobrados a partir de las operaciones que devuelve la API
- * (`GET /api/v1/carteras/{cartera}/operaciones`). Pura: no lee red ni base de datos.
+ * (`GET /api/v1/portfolios/{portfolio}/operations`). Pura: no lee red ni base de datos.
  * Trabaja en céntimos para no acumular errores de coma flotante.
  */
 

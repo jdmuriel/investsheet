@@ -5,5 +5,5 @@ import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async ({ params, request }) => {
 	const body = await readBody(request);
-	return withPortfolio(params.cartera, (id) => apiCreateAccount(getDb(), id, body));
+	return withPortfolio(params.portfolio, (id) => apiCreateAccount(getDb(), id, body));
 };

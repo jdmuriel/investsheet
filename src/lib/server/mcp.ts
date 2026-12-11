@@ -19,7 +19,7 @@ export function serverBackend(db: DatabaseSync): Backend {
 		state: (portfolio, date) => withPortfolio(portfolio, (id) => apiState(db, id, date)),
 		operations: (portfolio, filters) => withPortfolio(portfolio, (id) => apiOperations(db, id, new URLSearchParams(filters))),
 		allOperations: (portfolio, from, to) =>
-			withPortfolio(portfolio, (id) => apiOperations(db, id, new URLSearchParams({ desde: from, hasta: to, limite: String(Number.MAX_SAFE_INTEGER) }), Number.MAX_SAFE_INTEGER)),
+			withPortfolio(portfolio, (id) => apiOperations(db, id, new URLSearchParams({ from, to, limit: String(Number.MAX_SAFE_INTEGER) }), Number.MAX_SAFE_INTEGER)),
 		operation: (id) => apiOperation(db, id),
 		save: (portfolio, id, body) => {
 			if (id == null) return withPortfolio(portfolio ?? '1', (p) => apiSave(db, p, null, body));

@@ -9,8 +9,7 @@ import { parseDecimal, type RawInput } from '../engine/form.ts';
 import { OPERATION_TYPES, type BuiltOperation } from '../engine/operations.ts';
 import { MICRO } from '../engine/types.ts';
 import { annualDividend } from '../engine/dividends.ts';
-import { currentSchedules, listChanges, saveSchedule, scheduleVersions, updateChange } from './dividends.ts';
-import { scheduleBefore } from '../engine/dividends.ts';
+import { currentSchedules, listChanges, saveSchedule, updateChange } from './dividends.ts';
 import { deleteSecurity, listSecurityRecords, saveAccount, saveSecurity, securityFields } from './masters.ts';
 import { deleteOperation, getOperation, saveOperation, type SubmitResult } from './operations.ts';
 import { listAccounts, listSecurities, loadOperations, type Account, type OperationRow } from './store.ts';
@@ -47,24 +46,24 @@ export function apiIndex(db: DatabaseSync): ApiResponse {
 		portfolios: portfolios(db).map((p) => ({ ...p, accounts: listAccounts(p.id, db).map((a) => ({ code: a.code, name: a.name, currency: a.currency })) })),
 		endpoints: {
 			'GET /api/v1': 'Esta guía.',
-			'GET /api/v1/valores': 'Valores conocidos, con moneda, retenciones y si están activos.',
-			'PATCH /api/v1/valores/{ticker}': 'Cambia solo los datos enviados de un valor: name, priceTicker, country, currency, sector, supersector, zone, tier, active, reinvest, whtSourcePct y whtDestPct (en porcentaje, 15 = 15 %), targetPrice y dividendEstimate (en la moneda del valor). zone es una de España, EE. UU., Resto del mundo; tier, T1, T2, T3 o null.',
-			'GET /api/v1/cambios-dividendo?valor=': 'Cambios de dividendo anotados (dividendo anual anterior y nuevo, moneda y cambio).',
-			'POST /api/v1/cambios-dividendo': 'Anota un cambio de dividendo anunciado: «security» (ticker), «date» (AAAA-MM-DD, la del anuncio) y el calendario nuevo, como «perPayment» (el nuevo dividendo por pago, en los mismos meses que el calendario anterior) o «months» (los 12 importes por acción, de enero a diciembre). Opcionales: «fxRate» (sin él, el del BCE en esa fecha), «url» y «note». Crea la versión del calendario en esa fecha y anota el dividendo anual anterior y el nuevo. Con "dryRun": true enseña lo que haría sin guardar.',
-			'PUT /api/v1/valores/{ticker}/calendario': 'Guarda el calendario de dividendos del valor desde «date» sin anotar un cambio de dividendo (la primera versión, o una corrección del reparto por meses): «months» o «perPayment» como en el POST de cambios y, si se quiere, «currency». Admite "dryRun": true.',
-			'PATCH /api/v1/cambios-dividendo/{id}': 'Corrige la moneda («currency»), la fecha («date», AAAA-MM-DD) o las dos de un cambio de dividendo y, si se quiere, el cambio («fxRate»); sin fxRate se toma el del BCE en la fecha del cambio. Si el cambio creó una versión del calendario en su fecha, se mueve con él.',
-			'DELETE /api/v1/valores/{ticker}?confirm=1': 'Borra un valor que no usa ninguna operación (un ticker mal tecleado). Uno con historia se marca inactivo.',
-			'GET /api/v1/carteras/{cartera}/estado?fecha=AAAA-MM-DD': 'Saldos, capital, resultado del año, posiciones y métricas anuales a una fecha (por defecto, hoy).',
-			'GET /api/v1/carteras/{cartera}/operaciones?desde=&hasta=&tipo=&valor=&cuenta=&texto=&limite=': 'Operaciones que cumplen los filtros; las más recientes si hay más que el límite (50 por defecto).',
-			'POST /api/v1/carteras/{cartera}/operaciones': 'Da de alta una operación.',
-			'POST /api/v1/carteras/{cartera}/cuentas': 'Da de alta una cuenta: code (hasta 12 letras, cifras o guiones), name, currency (EUR, USD, GBP) y, si se quiere, broker.',
-			'GET /api/v1/operaciones/{id}': 'Una operación con sus campos y efectos.',
-			'PUT /api/v1/operaciones/{id}': 'Sustituye una operación: hay que enviar todos sus campos.',
-			'DELETE /api/v1/operaciones/{id}?confirm=1': 'Borra una operación.'
+			'GET /api/v1/securities': 'Valores conocidos, con moneda, retenciones, si están activos y su calendario de dividendos vigente («dividendSchedule»: importe por acción de cada mes, de enero a diciembre).',
+			'PATCH /api/v1/securities/{ticker}': 'Cambia solo los datos enviados de un valor: name, priceTicker, country, currency, sector, supersector, zone, tier, active, reinvest, whtSourcePct y whtDestPct (en porcentaje, 15 = 15 %), targetPrice y dividendEstimate (en la moneda del valor). zone es una de España, EE. UU., Resto del mundo; tier, T1, T2, T3 o null.',
+			'DELETE /api/v1/securities/{ticker}?confirm=1': 'Borra un valor que no usa ninguna operación (un ticker mal tecleado). Uno con historia se marca inactivo.',
+			'PUT /api/v1/securities/{ticker}/dividend-schedule': 'Guarda el calendario de dividendos del valor desde «date» sin anotar un cambio de dividendo (la primera versión, o una corrección del reparto por meses): «months» (12 importes por acción, de enero a diciembre) y, si se quiere, «currency». Admite "dryRun": true.',
+			'GET /api/v1/dividend-changes?security=': 'Cambios de dividendo anotados (dividendo anual anterior y nuevo, moneda y cambio).',
+			'POST /api/v1/dividend-changes': 'Anota un cambio de dividendo anunciado: «security» (ticker), «date» (AAAA-MM-DD, la del anuncio) y «months», el calendario nuevo completo (12 importes por acción, de enero a diciembre; los meses de pago están en «dividendSchedule» de GET /api/v1/securities). Opcionales: «fxRate» (sin él, el del BCE en esa fecha), «url» y «note». Crea la versión del calendario en esa fecha y anota el dividendo anual anterior (el del calendario vigente) y el nuevo. Con "dryRun": true enseña lo que haría sin guardar.',
+			'PATCH /api/v1/dividend-changes/{id}': 'Corrige la moneda («currency»), la fecha («date», AAAA-MM-DD) o las dos de un cambio de dividendo y, si se quiere, el cambio («fxRate»); sin fxRate se toma el del BCE en la fecha del cambio. Si el cambio creó una versión del calendario en su fecha, se mueve con él.',
+			'GET /api/v1/portfolios/{portfolio}/state?date=AAAA-MM-DD': 'Saldos, capital, resultado del año, posiciones y métricas anuales a una fecha (por defecto, hoy).',
+			'GET /api/v1/portfolios/{portfolio}/operations?from=&to=&type=&security=&account=&text=&limit=': 'Operaciones que cumplen los filtros; las más recientes si hay más que el límite (50 por defecto).',
+			'POST /api/v1/portfolios/{portfolio}/operations': 'Da de alta una operación.',
+			'POST /api/v1/portfolios/{portfolio}/accounts': 'Da de alta una cuenta: code (hasta 12 letras, cifras o guiones), name, currency (EUR, USD, GBP) y, si se quiere, broker.',
+			'GET /api/v1/operations/{id}': 'Una operación con sus campos y efectos.',
+			'PUT /api/v1/operations/{id}': 'Sustituye una operación: hay que enviar todos sus campos.',
+			'DELETE /api/v1/operations/{id}?confirm=1': 'Borra una operación.'
 		},
 		writing: [
 			'Todas las peticiones llevan «Authorization: Bearer <token>». Las de escritura (POST, PUT y también DELETE) deben llevar además «Content-Type: application/json»; sin ella el servidor responde 403.',
-			'{cartera} es el id o el nombre de la cartera.',
+			'{portfolio} es el id o el nombre de la cartera.',
 			'El cuerpo es JSON con «type», «date» (AAAA-MM-DD) y los campos del tipo, listados en «types». Los que acaban en «(opcional)» se pueden omitir.',
 			'«account» y «toAccount» son el código de la cuenta; «security» y «toSecurity», el ticker. Para un ticker que no existe, añade "createSecurity": true.',
 			'Los números van como número JSON o como texto con coma o punto decimal.',
@@ -223,13 +222,13 @@ function describeRow(op: OperationRow, accounts: Account[]) {
 /** `maxLimit` solo lo sube el servidor MCP, que agrega dentro del proceso; por HTTP son 500. */
 export function apiOperations(db: DatabaseSync, portfolioId: number, query: URLSearchParams, maxLimit = 500): ApiResponse {
 	const accounts = listAccounts(portfolioId, db);
-	const from = query.get('desde');
-	const to = query.get('hasta');
-	const type = query.get('tipo')?.toUpperCase();
-	const ticker = query.get('valor')?.toUpperCase();
-	const account = query.get('cuenta')?.toUpperCase();
-	const text = query.get('texto')?.toLowerCase();
-	const limit = Math.min(Math.max(Number(query.get('limite')) || 50, 1), maxLimit);
+	const from = query.get('from');
+	const to = query.get('to');
+	const type = query.get('type')?.toUpperCase();
+	const ticker = query.get('security')?.toUpperCase();
+	const account = query.get('account')?.toUpperCase();
+	const text = query.get('text')?.toLowerCase();
+	const limit = Math.min(Math.max(Number(query.get('limit')) || 50, 1), maxLimit);
 	const accountId = account ? accounts.find((a) => a.code.toUpperCase() === account)?.id : undefined;
 	if (account && accountId == null) return problem(400, `No hay ninguna cuenta «${account}» en esta cartera.`);
 	const matching = loadOperations(portfolioId, db).filter(
@@ -347,42 +346,30 @@ export function apiDividendChanges(db: DatabaseSync, ticker: string | null): Api
 	return ok(listChanges(db).filter((c) => !wanted || c.ticker === wanted).map(({ securityId: _, ...c }) => c));
 }
 
-const SCHEDULE_FIELDS = ['date', 'months', 'perPayment', 'currency', 'fxRate', 'url', 'note', 'dryRun'];
+const SCHEDULE_FIELDS = ['date', 'months', 'currency', 'fxRate', 'url', 'note', 'dryRun'];
 
 /**
  * Alta de un cambio de dividendo (`isChange`) o de una versión del calendario sin cambio, por la misma vía que
- * la ficha del dividendo (`saveSchedule`). El calendario nuevo va como `months` (12 importes) o como `perPayment`,
- * que repite el reparto del calendario anterior con el nuevo importe en cada mes que pagaba.
+ * la ficha del dividendo (`saveSchedule`). El calendario nuevo va siempre completo en `months` (12 importes).
  */
 export function apiSaveDividendSchedule(db: DatabaseSync, ticker: string, body: unknown, isChange: boolean): ApiResponse {
 	if (body == null || typeof body !== 'object' || Array.isArray(body)) return problem(422, 'El cuerpo debe ser un objeto JSON.', { errors: [] });
 	const security = findSecurity(db, ticker);
 	if (!security) return problem(404, `No existe el valor «${ticker}».`);
 	const b = body as Record<string, unknown>;
-	const allowed = isChange ? SCHEDULE_FIELDS : SCHEDULE_FIELDS.filter((k) => !['fxRate', 'url', 'note'].includes(k));
+	const allowed = isChange ? SCHEDULE_FIELDS.filter((k) => k !== 'currency') : SCHEDULE_FIELDS.filter((k) => !['fxRate', 'url', 'note'].includes(k));
 	const errors = Object.keys(b)
 		.filter((k) => !allowed.includes(k))
 		.map((k) => `Campo desconocido: «${k}».`);
 	const number = (v: unknown) => (typeof v === 'number' ? v : typeof v === 'string' ? (parseDecimal(v) ?? NaN) : NaN);
-	const date = typeof b.date === 'string' ? b.date : '';
-	let months: number[] | null = null;
-	if (b.months != null && b.perPayment != null) errors.push('Indica «months» o «perPayment», no los dos.');
-	else if (Array.isArray(b.months)) {
-		months = b.months.map(number);
-		if (months.length !== 12 || months.some((m) => !Number.isFinite(m) || m < 0)) errors.push('«months» deben ser 12 importes por acción, de enero a diciembre, sin negativos.');
-	} else if (b.perPayment != null) {
-		const amount = number(b.perPayment);
-		const before = scheduleBefore(scheduleVersions(db, security.id), date);
-		if (!Number.isFinite(amount) || amount <= 0) errors.push('«perPayment» debe ser un importe positivo.');
-		else if (!before || before.months.every((m) => m === 0)) errors.push(`${security.ticker} no tiene calendario del que sacar los meses de pago: envía «months».`);
-		else months = before.months.map((m) => (m > 0 ? amount : 0));
-	} else errors.push('Falta el calendario nuevo: «months» o «perPayment».');
+	const months = Array.isArray(b.months) ? b.months.map(number) : [];
+	if (months.length !== 12 || months.some((m) => !Number.isFinite(m) || m < 0)) errors.push('«months» deben ser 12 importes por acción, de enero a diciembre (0 en los meses sin pago), sin negativos.');
 	for (const k of ['currency', 'url', 'note']) if (b[k] != null && typeof b[k] !== 'string') errors.push(`«${k}» debe ser texto.`);
 	if (b.fxRate != null && !(number(b.fxRate) > 0)) errors.push('«fxRate» debe ser un número positivo.');
 	if (errors.length) return problem(422, 'El calendario no es válido.', { errors });
 
-	const fields: Record<string, string> = { date, ...(isChange ? { change: '1' } : {}) };
-	months!.forEach((m, i) => (fields[`m${i + 1}`] = String(m)));
+	const fields: Record<string, string> = { date: typeof b.date === 'string' ? b.date : '', ...(isChange ? { change: '1' } : {}) };
+	months.forEach((m, i) => (fields[`m${i + 1}`] = String(m)));
 	for (const k of ['currency', 'url', 'note']) if (typeof b[k] === 'string') fields[k] = b[k] as string;
 	if (b.fxRate != null) fields.fxRate = String(number(b.fxRate));
 	const dryRun = b.dryRun === true;

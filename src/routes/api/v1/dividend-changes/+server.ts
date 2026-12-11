@@ -3,7 +3,7 @@ import { readBody, send } from '#lib/server/api-http.ts';
 import { getDb } from '#lib/server/store.ts';
 import type { RequestHandler } from './$types';
 
-export const GET: RequestHandler = ({ url }) => send(apiDividendChanges(getDb(), url.searchParams.get('valor')));
+export const GET: RequestHandler = ({ url }) => send(apiDividendChanges(getDb(), url.searchParams.get('security')));
 
 export const POST: RequestHandler = async ({ request }) => {
 	const body = await readBody(request);

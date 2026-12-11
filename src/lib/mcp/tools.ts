@@ -16,7 +16,7 @@ export interface Backend {
 	guide(): Reply;
 	securities(): Reply;
 	state(portfolio: string, date: string | null): Reply;
-	/** Filtros como los de la API (`desde`, `hasta`, `tipo`, `valor`, `cuenta`, `texto`, `limite`). */
+	/** Filtros como los de la API (`from`, `to`, `type`, `security`, `account`, `text`, `limit`). */
 	operations(portfolio: string, filters: Record<string, string>): Reply;
 	/** Todas las operaciones de una cartera entre dos fechas, sin límite. */
 	allOperations(portfolio: string, from: string, to: string): Reply;
@@ -59,6 +59,14 @@ const id = { type: 'integer', description: 'Id de la operación.' };
 const readOnly = { readOnlyHint: true, openWorldHint: false } as const;
 
 const euros = (c: number) => c / 100;
+
+const months = { type: 'array', items: { type: 'number' }, minItems: 12, maxItems: 12, description: 'Importe por acción de cada mes, de enero a diciembre (0 si no paga).' };
+function scheduleTool(a: Args, b: Backend, isChange: boolean): ToolResult {
+	const ticker = text(a, 'security');
+	if (!ticker) return fail('Falta el valor («security»).');
+	const { security: _, save, ...body } = a;
+	return reply(b.saveSchedule(ticker, { ...body, dryRun: save !== true }, isChange));
+}
 
 export const TOOLS: Tool[] = [
 	{
@@ -109,9 +117,8 @@ export const TOOLS: Tool[] = [
 		annotations: readOnly,
 		run: (a, b) => {
 			const filters: Record<string, string> = {};
-			const map: [string, string][] = [['from', 'desde'], ['to', 'hasta'], ['type', 'tipo'], ['security', 'valor'], ['account', 'cuenta'], ['text', 'texto']];
-			for (const [key, apiKey] of map) if (text(a, key)) filters[apiKey] = text(a, key)!;
-			if (typeof a.limit === 'number') filters.limite = String(a.limit);
+			for (const key of ['from', 'to', 'type', 'security', 'account', 'text']) if (text(a, key)) filters[key] = text(a, key)!;
+			if (typeof a.limit === 'number') filters.limit = String(a.limit);
 			return reply(b.operations(portfolioOf(a), filters));
 		}
 	},
@@ -184,12 +191,12 @@ export const TOOLS: Tool[] = [
 		run: (a, b) => (a.confirm === true ? reply(b.remove(Number(a.id))) : fail('Para borrar hay que pasar "confirm": true.'))
 	},
 	{
-		name: 'save_dividend_change',
+		name: 'record_dividend_change',
 		title: 'Anotar un cambio de dividendo',
 		description: [
-			'Anota un cambio de dividendo anunciado (subida, recorte o cambio de calendario): crea la versión del calendario de dividendos previstos desde «date» y deja constancia del dividendo anual anterior y el nuevo.',
-			'El calendario nuevo va como «perPayment» (el nuevo dividendo por pago, en los mismos meses que el calendario vigente; mira «dividendSchedule» en list_securities) o como «months» (12 importes por acción, de enero a diciembre, en la moneda del valor). Si el valor no tiene calendario, «months» es obligatorio; mira en search_operations en qué meses cobra.',
-			'Con "change": false solo guarda el calendario, sin anotar cambio: para la primera versión de un valor sin calendario (con una fecha anterior a la del cambio) o para corregir el reparto por meses.',
+			'Anota un cambio de dividendo anunciado (subida, recorte o cambio de meses de pago): crea la versión del calendario de dividendos previstos desde «date» y deja constancia del dividendo anual anterior (el del calendario vigente) y el nuevo.',
+			'«months» es el calendario nuevo completo: 12 importes por acción, de enero a diciembre, en la moneda del valor, con 0 en los meses sin pago. Parte del vigente («dividendSchedule» en list_securities) y cambia solo los pagos anunciados.',
+			'Si el valor no tiene calendario, dale antes uno con set_dividend_schedule (con una fecha anterior y los meses en que cobra, que se ven en search_operations); si no, el cambio saldría «de 0 a…».',
 			'«fxRate» no se inventa: sin él se usa el del BCE en esa fecha. Sin "save": true solo valida y enseña lo que haría: compruébalo con el usuario y repite con "save": true.'
 		].join(' '),
 		inputSchema: {
@@ -197,24 +204,38 @@ export const TOOLS: Tool[] = [
 			properties: {
 				security: { type: 'string', description: 'Ticker.' },
 				date: { type: 'string', description: 'AAAA-MM-DD: la del anuncio.' },
-				perPayment: { type: 'number', description: 'Nuevo dividendo por acción de cada pago, en la moneda del valor.' },
-				months: { type: 'array', items: { type: 'number' }, minItems: 12, maxItems: 12, description: 'Importe por acción de cada mes, de enero a diciembre (0 si no paga).' },
-				change: { type: 'boolean', description: 'Por defecto true. false: solo el calendario, sin anotar cambio de dividendo.' },
-				currency: { type: 'string', description: 'Solo con "change": false; por defecto, la del valor.' },
+				months,
 				fxRate: { type: 'number', description: 'Unidades de la moneda por euro en esa fecha (opcional).' },
 				url: { type: 'string', description: 'Enlace al anuncio (opcional).' },
 				note: { type: 'string', description: 'Nota (opcional).' },
 				save: { type: 'boolean', description: 'true para guardarlo de verdad; por defecto solo se valida.' }
 			},
-			required: ['security', 'date']
+			required: ['security', 'date', 'months']
 		},
 		annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-		run: (a, b) => {
-			const ticker = text(a, 'security');
-			if (!ticker) return fail('Falta el valor («security»).');
-			const { security: _, change, save, ...body } = a;
-			return reply(b.saveSchedule(ticker, { ...body, dryRun: save !== true }, change !== false));
-		}
+		run: (a, b) => scheduleTool(a, b, true)
+	},
+	{
+		name: 'set_dividend_schedule',
+		title: 'Guardar el calendario de dividendos',
+		description: [
+			'Guarda el calendario de dividendos previstos de un valor desde «date» SIN anotar un cambio de dividendo: para dar el primero a un valor que no tiene, o para corregir el reparto por meses.',
+			'Para una subida o un recorte anunciados usa record_dividend_change, que además deja constancia del cambio.',
+			'Sin "save": true solo valida y enseña lo que haría.'
+		].join(' '),
+		inputSchema: {
+			type: 'object',
+			properties: {
+				security: { type: 'string', description: 'Ticker.' },
+				date: { type: 'string', description: 'AAAA-MM-DD: desde cuándo rige.' },
+				months,
+				currency: { type: 'string', description: 'Por defecto, la del valor.' },
+				save: { type: 'boolean', description: 'true para guardarlo de verdad; por defecto solo se valida.' }
+			},
+			required: ['security', 'date', 'months']
+		},
+		annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+		run: (a, b) => scheduleTool(a, b, false)
 	},
 	{
 		name: 'get_dividends',
@@ -293,5 +314,6 @@ export const INSTRUCTIONS = [
 	'Servidor de investsheet, la aplicación de cartera de acciones de dividendos del usuario. Trabaja contra sus datos reales.',
 	'Para anotar: reúne tipo, fecha, cuenta, ticker, acciones, importe o precio, retención y cambio (si la moneda no es EUR); lo que falte y sea imprescindible, pregúntalo todo junto. Fecha sin año: el año en curso (o el anterior si quedaría en el futuro). Sin cartera: la 1.',
 	'Llama a add_operation sin "save" para validarla, comprueba que bruto, retención y neto cuadran con lo dictado (y con la última operación del mismo valor, vía search_operations), y repite con "save": true. Si responde con avisos, enséñalos y confirma solo si el usuario los acepta.',
+	'Para un cambio de dividendo anunciado, record_dividend_change con el calendario nuevo completo (parte del vigente de list_securities), también primero sin "save".',
 	'Para gráficos de dividendos, usa get_dividends y dibuja tú los datos.'
 ].join('\n');

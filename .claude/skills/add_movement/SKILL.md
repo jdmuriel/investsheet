@@ -22,7 +22,7 @@ Datos que se esperan: **tipo**, **fecha**, **cuenta**, **ticker**, **nº de acci
 - `16*0.27 = 4.32$` significa 16 acciones, 0,27 por acción, importe bruto 4,32 en USD. `$` = USD, `€` = EUR, `£` = GBP (pence: GBX si así lo dice el usuario).
 - «ret.» o «retención» es la retención; «cambio» o «tipo de cambio» es el `fxRate`.
 - Si falta algo **imprescindible** (tipo, cuenta, ticker, importe o precio, y el cambio en moneda distinta del euro), pregúntalo todo junto en un solo mensaje, con `AskUserQuestion` si encaja. No inventes el tipo de cambio: el del broker difiere del BCE.
-- Lo que se pueda deducir no se pregunta: la moneda sale del valor (`GET /valores`) o de la última operación del mismo valor; el tipo es «dividendo» si el usuario dice dividendo o el formato es `acciones*dividendo`.
+- Lo que se pueda deducir no se pregunta: la moneda sale del valor (`GET /securities`) o de la última operación del mismo valor; el tipo es «dividendo» si el usuario dice dividendo o el formato es `acciones*dividendo`.
 
 ### Cartera
 
@@ -34,7 +34,7 @@ La API trabaja por cartera (`{cartera}` = id o nombre). Cuentas actuales:
 | 2 | `MYINV`, `DEGIRO2`, `DEGIRO` |
 | 3 | `MYINV`, `DEGIRO` |
 
-Si no se nombra cartera, es la 1. Si la cuenta existe en varias (`DEGIRO`, `MYINV`) y el usuario no la ha dicho, mira qué cartera tiene el valor en esa cuenta: `GET /carteras/{id}/operaciones?valor=TICKER&cuenta=CUENTA&limite=1` en cada una. Si lo tiene una sola, es esa; si no, pregunta.
+Si no se nombra cartera, es la 1. Si la cuenta existe en varias (`DEGIRO`, `MYINV`) y el usuario no la ha dicho, mira qué cartera tiene el valor en esa cuenta: `GET /portfolios/{id}/operations?security=TICKER&account=CUENTA&limit=1` en cada una. Si lo tiene una sola, es esa; si no, pregunta.
 
 ### Retenciones (regla del propietario)
 
@@ -46,14 +46,14 @@ Si no se nombra cartera, es la 1. Si la cuenta existe en varias (`DEGIRO`, `MYIN
 Para comprobar o completar datos, consulta la última operación del mismo tipo y valor:
 
 ```bash
-curl -s "https://invest.jdmuriel.com/api/v1/carteras/1/operaciones?valor=AAPL&tipo=DIVIDENDOS&cuenta=DEGIRO&limite=1"
+curl -s "https://invest.jdmuriel.com/api/v1/portfolios/1/operations?security=AAPL&type=DIVIDENDOS&account=DEGIRO&limit=1"
 ```
 
 Devuelve `quantity`, `price`, `currency`, `fxRate` y los importes en euros. Sirve para detectar erratas (otro nº de acciones, otro dividendo por acción, un cambio muy distinto): si algo no cuadra, avísalo antes de guardar.
 
 ## 2. Cuerpo de la petición
 
-`POST /carteras/{cartera}/operaciones` con `type`, `date` (`AAAA-MM-DD`) y los campos del tipo. `account` es el código de la cuenta, `security` el ticker. `amount` y las retenciones van en la moneda de la operación (`currency`); `fees` y `cashTotal`, en la de la cuenta. `fxRate` son **unidades de la moneda por euro** (p. ej. 1.10 USD por EUR); solo si `currency` no es EUR. Si falta `amount` se calcula como `quantity × price`; si se da `cashTotal` (lo abonado o cargado en la cuenta), los gastos son la diferencia. Campos marcados *(opc.)* se pueden omitir.
+`POST /portfolios/{portfolio}/operations` con `type`, `date` (`AAAA-MM-DD`) y los campos del tipo. `account` es el código de la cuenta, `security` el ticker. `amount` y las retenciones van en la moneda de la operación (`currency`); `fees` y `cashTotal`, en la de la cuenta. `fxRate` son **unidades de la moneda por euro** (p. ej. 1.10 USD por EUR); solo si `currency` no es EUR. Si falta `amount` se calcula como `quantity × price`; si se da `cashTotal` (lo abonado o cargado en la cuenta), los gastos son la diferencia. Campos marcados *(opc.)* se pueden omitir.
 
 | `type` | Campos |
 |---|---|
@@ -79,7 +79,7 @@ Ejemplo (datos inventados):
 1. Envía primero con `"dryRun": true`:
 
    ```bash
-   curl -s -w '\nHTTP %{http_code}\n' -X POST "https://invest.jdmuriel.com/api/v1/carteras/1/operaciones" \
+   curl -s -w '\nHTTP %{http_code}\n' -X POST "https://invest.jdmuriel.com/api/v1/portfolios/1/operations" \
      -H "Content-Type: application/json" -d '{ ...campos..., "dryRun": true }'
    ```
 

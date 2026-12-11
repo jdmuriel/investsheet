@@ -2,6 +2,7 @@
 	import { page } from '$app/state';
 	import { MONTH_NAMES } from '#lib/engine/dividends.ts';
 	import { addMonths, type CompareRow } from '#lib/engine/history.ts';
+	import { causeDetail, causeText, diffText, isMoved, signedEur } from '#lib/dividend-notes.ts';
 	import { eur, num, pct, price } from '#lib/format.ts';
 	import { link } from './link.ts';
 	import type { PageData } from './$types';
@@ -14,53 +15,13 @@
 	const name = (m: string) => `${MONTH_NAMES[Number(m.slice(5, 7)) - 1]} de ${m.slice(0, 4)}`;
 	const field = $derived(data.measure === 'neto' ? 'net' : 'gross');
 	const amount = (c: CompareRow['current']) => (c ? c[field] : 0);
-	const signed = (v: number) => `${v > 0 ? '+' : ''}${eur(v)} €`;
+	const signed = signedEur;
 
 	/** Un valor por fila. */
 	const rows = $derived(data.annual.rows.map((a) => ({ id: a.securityId, ticker: a.ticker, current: a.current, annual: a as CompareRow | null })));
-
-	function diff(r: CompareRow | null): string {
-		if (!r) return '';
-		if (r.cause === 'adelanta') return 'se adelanta';
-		if (r.cause === 'atrasa') return 'se atrasa';
-		return signed(r.diff);
-	}
-	function cause(r: CompareRow | null): string {
-		if (!r) return '';
-		switch (r.cause) {
-			case 'nuevo':
-				return 'nuevo';
-			case 'vuelve':
-				return 'vuelve a cobrar';
-			case 'adelanta':
-			case 'atrasa':
-				return `cobro de ${name(r.movedFrom!)}`;
-			case 'no-trimestral':
-				return 'no paga cada trimestre';
-			case 'vendido':
-				return 'vendido';
-			case 'pendiente':
-				return 'pendiente de cobro';
-			case 'sin-cobro':
-				return 'sin cobro este mes';
-			case 'sin-datos':
-				return 'faltan acciones o dividendo por acción';
-		}
-		const parts: string[] = [];
-		if (r.dividend) parts.push(`${r.dividend > 0 ? 'sube' : 'baja'} dividendo ${r.dividendChange! > 0 ? '+' : ''}${pct(r.dividendChange)}`);
-		if (r.shares) parts.push(`${r.shares > 0 ? 'más' : 'menos'} acciones (${r.sharesChange! > 0 ? '+' : ''}${num(Math.round(r.sharesChange! * 1e4) / 1e4)})`);
-		if (!parts.length) parts.push('sin cambios');
-		if (r.parts && Math.abs(r.parts.fx) >= 100) parts.push(`divisa ${signed(r.parts.fx)}`);
-		return parts.join(', ');
-	}
-	function detail(r: CompareRow | null): string | undefined {
-		if (!r?.base) return undefined;
-		const b = r.base;
-		const before = `Antes: ${b.shares == null ? '?' : num(b.shares)} acciones × ${price(b.dps, b.currency)} = ${eur(b[field])} €`;
-		if (!r.parts) return before;
-		return `${before}\nAcciones ${signed(r.parts.shares)} · dividendo ${signed(r.parts.dividend)} · divisa y redondeo ${signed(r.parts.fx)}`;
-	}
-	const isMoved = (r: CompareRow | null) => r?.cause === 'adelanta' || r?.cause === 'atrasa';
+	const diff = diffText;
+	const cause = causeText;
+	const detail = (r: CompareRow | null) => causeDetail(r, field);
 
 	let copied = $state(false);
 	async function copy(text: string) {

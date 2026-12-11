@@ -4,6 +4,7 @@
 	import Calendario from './Calendario.svelte';
 	import Cambios from './Cambios.svelte';
 	import Historial from './Historial.svelte';
+	import Proximos from './Proximos.svelte';
 	import { link } from './link.ts';
 	import type { PageProps } from './$types';
 
@@ -11,7 +12,8 @@
 	const TABS = [
 		['cambios', 'Cambios de dividendo'],
 		['calendario', 'Calendario previsto'],
-		['historial', 'Historial']
+		['historial', 'Historial'],
+		['proximos', 'Próximos dividendos']
 	] as const;
 </script>
 
@@ -32,6 +34,8 @@
 		<Cambios {data} deleted={!!form?.deleted} />
 	{:else if data.tab === 'calendario'}
 		<Calendario {data} />
+	{:else if data.tab === 'proximos'}
+		<Proximos {data} />
 	{:else}
 		<Historial {data} />
 	{/if}

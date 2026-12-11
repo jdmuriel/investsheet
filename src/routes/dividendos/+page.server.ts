@@ -1,6 +1,7 @@
 import { error, redirect } from '@sveltejs/kit';
 import { annualDividend, changeEffect, sharesAt } from '#lib/engine/dividends.ts';
-import { compareMonth, comparisonText, evolution, monthOf, securityHistory, yearTotals, type Measure } from '#lib/engine/history.ts';
+import { addMonths, compareMonth, comparisonText, evolution, monthOf, securityHistory, yearTotals, type Measure } from '#lib/engine/history.ts';
+import { expectedPayments, upcomingDividends } from '#lib/engine/upcoming.ts';
 import { deleteChange, listChanges } from '#lib/server/dividends.ts';
 import { loadHistory } from '#lib/server/history.ts';
 import { loadPortfolio } from '#lib/server/portfolio.ts';
@@ -8,7 +9,7 @@ import { getDb, listSecurities, loadOperations } from '#lib/server/store.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 /** Solapas de la página y vistas del historial. La última elegida se recuerda en las cookies `dividendos` e `historial`. */
-const TABS = ['cambios', 'calendario', 'historial'] as const;
+const TABS = ['cambios', 'calendario', 'historial', 'proximos'] as const;
 const VIEWS = ['evolucion', 'mes', 'valor', 'tabla'] as const;
 export type Tab = (typeof TABS)[number];
 export type View = (typeof VIEWS)[number];
@@ -67,11 +68,21 @@ export const load: PageServerLoad = ({ url, locals, cookies }) => {
 		};
 	}
 
+	const measureAsked = pick(MEASURES, url.searchParams.get('medida'), cookies.get('medida'));
+	remember('medida', url.searchParams.get('medida') && measureAsked);
+
+	if (tab === 'proximos') {
+		// Lo cobrado y lo previsto este mes y el siguiente, con la fecha de cobro real o estimada.
+		const money: Measure = measureAsked === 'neto' ? 'neto' : 'bruto';
+		const { history, splits, heldAt } = loadHistory(db, portfolioId);
+		const months = [monthOf(today), addMonths(monthOf(today), 1)];
+		const expected = expectedPayments(rows, months);
+		return { ...base, tab, today, measure: money, upcoming: upcomingDividends(history, expected, months, money, { today, splits, heldAt }) };
+	}
+
 	// Historial de cobros (RF-38, RF-40).
 	const view = pick(VIEWS, url.searchParams.get('ver'), cookies.get('historial'));
 	remember('historial', url.searchParams.get('ver') && view);
-	const measureAsked = pick(MEASURES, url.searchParams.get('medida'), cookies.get('medida'));
-	remember('medida', url.searchParams.get('medida') && measureAsked);
 	// Lo cobrado por acción solo tiene sentido valor a valor: en las vistas de totales se muestra el bruto.
 	const measure: HistoryMeasure = measureAsked === 'dpa' && (view === 'evolucion' || view === 'mes') ? 'bruto' : measureAsked;
 	const money: Measure = measure === 'neto' ? 'neto' : 'bruto';

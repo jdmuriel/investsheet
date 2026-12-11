@@ -2,6 +2,7 @@ import { error, fail, type Cookies } from '@sveltejs/kit';
 import { isSnapshot, selectedByDefault } from '#lib/engine/myinvestor.ts';
 import { OPERATION_TYPES } from '#lib/engine/operations.ts';
 import {
+	deviceId,
 	endSession,
 	getSession,
 	importProposals,
@@ -108,7 +109,7 @@ export const actions: Actions = {
 		const password = String(data.get('clave') ?? '');
 		if (!user || !password) return fail(400, { error: 'Falta el usuario o la contraseña.' });
 		const s = startSession(cookies);
-		s.client = new MyInvestorClient();
+		s.client = new MyInvestorClient(fetch, deviceId(getDb()));
 		try {
 			const result = await s.client.login(user, password);
 			if (result.status === 'error') {

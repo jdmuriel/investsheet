@@ -111,7 +111,7 @@ export class MyInvestorClient {
 		if (response.status === 400) return { status: 'error', message: 'Usuario, contraseña o código incorrectos.' };
 		if (response.status === 403) {
 			const body = (await response.json().catch(() => ({}))) as { status?: { code?: string; message?: string } };
-			if (body.status?.code === 'SECURITY_001') return { status: 'error', message: 'MyInvestor pide un captcha desde este servidor: descarga los datos con el script local y súbelos como fichero (docs/myinvestor.md).' };
+			if (body.status?.code === 'SECURITY_001') return { status: 'error', message: 'MyInvestor pide un captcha desde este servidor. Suele pasarse solo: prueba otra vez dentro de unas horas sin reintentar entretanto, o descarga los datos con el script local y súbelos como fichero (docs/myinvestor.md).' };
 			return { status: 'error', message: body.status?.message || 'MyInvestor ha rechazado el acceso.' };
 		}
 		return { status: 'error', message: `MyInvestor respondió ${response.status}.` };
@@ -299,6 +299,19 @@ export function saveReview(db: DatabaseSync, s: ImportSession): void {
 }
 
 // ——— Propuestas y alta ———
+
+/**
+ * Identificador de dispositivo (`x-device-id`) con el que la aplicación entra en MyInvestor: se crea la primera vez y
+ * se repite siempre, como hace su aplicación. Con uno nuevo en cada entrada, MyInvestor ve cada vez un móvil
+ * desconocido y es más fácil que pida un captcha (`SECURITY_001`).
+ */
+export function deviceId(db: DatabaseSync): string {
+	const saved = getSetting(db, 'myinvestor.dispositivo');
+	if (saved) return saved;
+	const id = randomUUID();
+	setSetting(db, 'myinvestor.dispositivo', id);
+	return id;
+}
 
 /** Cuenta de la aplicación recordada para una cuenta de MyInvestor. */
 export function rememberedAccount(db: DatabaseSync, miAccountId: string): number | null {

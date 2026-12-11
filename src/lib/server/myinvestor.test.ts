@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { DatabaseSync } from 'node:sqlite';
 import type { MiSnapshot } from '../engine/myinvestor.ts';
 import { openDatabase } from './db.ts';
-import { endSession, getSession, importProposals, MyInvestorClient, newSession, proposals, saveReview, suggestedFrom, type Fetch, type ImportSession } from './myinvestor.ts';
+import { deviceId, endSession, getSession, importProposals, MyInvestorClient, newSession, proposals, saveReview, suggestedFrom, type Fetch, type ImportSession } from './myinvestor.ts';
 
 // Todos los datos de estas pruebas son inventados.
 let db: DatabaseSync;
@@ -153,6 +153,12 @@ describe('propuestas e importación', () => {
 		expect(importProposals(db, 1, 2, snapshot, [{ key: 'myinvestor:mov:F0' }]).failed[0].errors[0]).toMatch(/cartera/);
 		expect(importProposals(db, 1, 1, snapshot, [{ key: 'myinvestor:mov:F2' }]).failed[0].errors).toEqual(['Falta elegir el tipo.']);
 	});
+});
+
+it('entra siempre con el mismo identificador de dispositivo', () => {
+	const id = deviceId(db);
+	expect(id).toMatch(/^[0-9a-f-]{36}$/);
+	expect(deviceId(db)).toBe(id);
 });
 
 describe('revisión guardada', () => {

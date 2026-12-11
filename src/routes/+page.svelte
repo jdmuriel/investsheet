@@ -152,7 +152,7 @@
 	<p class="warning">No hay hoja de precios configurada: los precios son los últimos guardados o tecleados a mano en <a href="/precios">Precios</a>.</p>
 {/if}
 {#if t.unpriced.length}
-	<p class="warning">Sin precio o sin tipo de cambio: {t.unpriced.join(', ')}. No cuentan en el valor de mercado.</p>
+	<p class="warning">Sin precio o sin tipo de cambio: {t.unpriced.join(', ')}. No cuentan en el valor de mercado. Estado de la última lectura en <a href="/precios">Precios</a>.</p>
 {/if}
 {#if t.unscheduled.length}
 	<p class="warning">Sin calendario de dividendos: {t.unscheduled.join(', ')}. Se añade en <a href="/dividendos">Dividendos</a>.</p>

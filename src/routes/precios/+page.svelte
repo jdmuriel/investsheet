@@ -24,7 +24,7 @@
 {:else if form?.sheetSaved}
 	<p class="ok">Dirección de la hoja guardada.</p>
 {:else if form?.refreshed}
-	<p class="ok">Lectura hecha; el resultado está abajo.</p>
+	<p class="ok">Lectura hecha{#if form.updated != null}: {form.updated} {form.updated === 1 ? 'precio guardado' : 'precios guardados'}{/if}. El resultado está abajo.</p>
 {/if}
 
 <section class="status">
@@ -38,6 +38,15 @@
 			leída el {when(data.status.pricesCheckedAt)}.
 		{/if}
 	</p>
+	{#if data.status.pricesUnknown.length}
+		<p class="neg">
+			Tickers de la hoja que no son de ningún valor: {data.status.pricesUnknown.join(', ')}. Da de alta el valor o corrige su ticker de precios (o su moneda) en
+			<a href="/ajustes/valores">Ajustes → Valores</a>.
+		</p>
+	{/if}
+	{#if data.status.pricesInvalid.length}
+		<p class="neg">Tickers de la hoja sin un precio válido (celda vacía o con error): {data.status.pricesInvalid.join(', ')}. Revisa su fila en la hoja.</p>
+	{/if}
 	<p>
 		<strong>Tipos de cambio del BCE:</strong>
 		{#if data.status.fxError}<span class="neg">{data.status.fxError}</span> Último intento: {when(data.status.fxCheckedAt)}.{:else}leídos el {when(data.status.fxCheckedAt)}.{/if}

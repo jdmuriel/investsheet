@@ -68,19 +68,30 @@ function sheetDate(text: string, today: string): string | null {
 
 /**
  * Pestaña `actual` de la hoja de precios: ticker, precio, moneda y fecha, con o sin fila de títulos.
- * Las filas sin precio válido (errores de la fuente, celdas vacías) se saltan. `today` (AAAA-MM-DD)
- * sirve para leer las fechas con barras en el orden que tenga sentido.
+ * Las filas sin precio válido (errores de la fuente, celdas vacías) no dan precio: sus tickers van en
+ * `invalid`, salvo la primera fila, que puede ser la de títulos. `today` (AAAA-MM-DD) sirve para leer
+ * las fechas con barras en el orden que tenga sentido.
  */
-export function parsePriceCsv(text: string, today = '9999-12-31'): SheetPrice[] {
-	const out: SheetPrice[] = [];
-	for (const [ticker = '', priceText = '', currencyText = '', dateText = ''] of parseCsv(text)) {
+export function parsePriceSheet(text: string, today = '9999-12-31'): { prices: SheetPrice[]; invalid: string[] } {
+	const prices: SheetPrice[] = [];
+	const invalid: string[] = [];
+	parseCsv(text).forEach(([ticker = '', priceText = '', currencyText = '', dateText = ''], row) => {
+		if (!ticker.trim()) return;
 		const price = parseDecimal(priceText);
-		if (!ticker.trim() || price == null || !Number.isFinite(price) || price <= 0) continue;
+		if (price == null || !Number.isFinite(price) || price <= 0) {
+			if (row > 0) invalid.push(ticker.trim().toUpperCase());
+			return;
+		}
 		const currency = currencyText.trim().toUpperCase() || null;
 		const pence = currency === 'GBX' || currency === 'GBP.P' || currencyText.trim() === 'GBp';
-		out.push({ ticker: ticker.trim().toUpperCase(), price: pence ? price / 100 : price, currency: pence ? 'GBP' : currency, date: sheetDate(dateText, today) });
-	}
-	return out;
+		prices.push({ ticker: ticker.trim().toUpperCase(), price: pence ? price / 100 : price, currency: pence ? 'GBP' : currency, date: sheetDate(dateText, today) });
+	});
+	return { prices, invalid };
+}
+
+/** Solo los precios válidos de la hoja (ver `parsePriceSheet`). */
+export function parsePriceCsv(text: string, today = '9999-12-31'): SheetPrice[] {
+	return parsePriceSheet(text, today).prices;
 }
 
 export interface FxRate {

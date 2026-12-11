@@ -38,7 +38,7 @@ export const actions: Actions = {
 		return { sheetSaved: true };
 	},
 	actualizar: async () => {
-		await refreshMarketIfStale(getDb(), { force: true });
-		return { refreshed: true };
+		const done = await refreshMarketIfStale(getDb(), { force: true });
+		return { refreshed: true, updated: done.prices?.updated ?? null };
 	}
 };

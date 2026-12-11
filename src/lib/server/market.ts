@@ -1,7 +1,7 @@
 /** Precios y tipos de cambio (RF-43 a RF-46): lo guardado, y su puesta al día desde la hoja de precios y el BCE. */
 import type { DatabaseSync } from 'node:sqlite';
 import { parseDecimal } from '../engine/form.ts';
-import { parseEcbXml, parsePriceCsv } from '../engine/market.ts';
+import { parseEcbXml, parsePriceSheet } from '../engine/market.ts';
 import type { Quote } from '../engine/portfolio.ts';
 
 export type PriceSource = 'sheet' | 'manual' | 'legacy';
@@ -74,8 +74,10 @@ async function download(fetcher: Fetch, url: string): Promise<string> {
 export interface RefreshResult {
 	ok: boolean;
 	updated: number;
-	/** Tickers de la hoja que no corresponden a ningún valor. */
+	/** Tickers de la hoja que no corresponden a ningún valor (o a uno sin moneda). */
 	unknown: string[];
+	/** Tickers de la hoja cuya fila no trae un precio válido (celda vacía o con error). */
+	invalid?: string[];
 	error?: string;
 }
 
@@ -88,6 +90,7 @@ export async function refreshPrices(db: DatabaseSync, options: { url?: string; f
 	const finish = (result: RefreshResult): RefreshResult => {
 		setSetting(db, 'prices_checked_at', new Date().toISOString());
 		setSetting(db, 'prices_error', result.error ?? '');
+		setSetting(db, 'prices_skipped', JSON.stringify({ unknown: result.unknown, invalid: result.invalid ?? [] }));
 		return result;
 	};
 	if (!url) return { ok: false, updated: 0, unknown: [], error: 'No hay hoja de precios configurada (falta PRICES_CSV_URL).' };
@@ -98,8 +101,8 @@ export async function refreshPrices(db: DatabaseSync, options: { url?: string; f
 		return finish({ ok: false, updated: 0, unknown: [], error: `No se ha podido leer la hoja de precios: ${e instanceof Error ? e.message : e}.` });
 	}
 	const date = options.today ?? today();
-	const prices = parsePriceCsv(text, date);
-	if (prices.length === 0) return finish({ ok: false, updated: 0, unknown: [], error: 'La hoja de precios no trae ningún precio válido.' });
+	const { prices, invalid } = parsePriceSheet(text, date);
+	if (prices.length === 0) return finish({ ok: false, updated: 0, unknown: [], invalid, error: 'La hoja de precios no trae ningún precio válido.' });
 
 	const securities = db.prepare('SELECT id, ticker, price_ticker AS priceTicker, currency FROM security').all() as { id: number; ticker: string; priceTicker: string | null; currency: string | null }[];
 	const byTicker = new Map<string, (typeof securities)[number]>();
@@ -124,7 +127,7 @@ export async function refreshPrices(db: DatabaseSync, options: { url?: string; f
 		db.exec('ROLLBACK');
 		throw e;
 	}
-	return finish({ ok: true, updated, unknown });
+	return finish({ ok: true, updated, unknown, invalid });
 }
 
 // ---------- Tipos de cambio ----------
@@ -185,23 +188,39 @@ const stale = (db: DatabaseSync, key: string, minutes: number) => {
 	return !at || Date.now() - Date.parse(at) > minutes * 60_000;
 };
 
-let running: Promise<void> | null = null;
+export interface MarketRefresh {
+	/** Resultado de cada lectura hecha; falta la que no tocaba. */
+	prices?: RefreshResult;
+	fx?: RefreshResult;
+}
+
+let running: Promise<MarketRefresh> | null = null;
+
+async function refreshMarket(db: DatabaseSync, options: { fetch?: Fetch; force?: boolean }): Promise<MarketRefresh> {
+	const done: MarketRefresh = {};
+	try {
+		if (process.env.PRICES_CSV_URL && (options.force || stale(db, 'prices_checked_at', 60))) done.prices = await refreshPrices(db, options);
+		if (options.force || stale(db, 'fx_checked_at', 360)) done.fx = await refreshFx(db, options);
+	} catch (e) {
+		console.error('Fallo al actualizar precios o tipos de cambio:', e);
+	}
+	return done;
+}
 
 /**
  * Pone al día precios (si tienen más de 60 minutos) y tipos de cambio (cada 6 horas). Nunca falla:
- * los errores quedan anotados en `setting` y se sigue con lo último guardado. Las llamadas simultáneas comparten la misma lectura.
+ * los errores quedan anotados en `setting` y se sigue con lo último guardado. Las llamadas simultáneas
+ * comparten la misma lectura, salvo una forzada, que espera a que acabe la que haya y hace la suya.
+ *
+ * `running` se libera en un `.finally` encadenado, que siempre corre después de la asignación: si se
+ * liberase dentro de la función y esta no tuviera nada que leer, acabaría antes de asignarse y
+ * `running` quedaría para siempre con una promesa ya resuelta, sin volver a leer nada.
  */
-export function refreshMarketIfStale(db: DatabaseSync, options: { fetch?: Fetch; force?: boolean } = {}): Promise<void> {
-	running ??= (async () => {
-		try {
-			if (process.env.PRICES_CSV_URL && (options.force || stale(db, 'prices_checked_at', 60))) await refreshPrices(db, options);
-			if (options.force || stale(db, 'fx_checked_at', 360)) await refreshFx(db, options);
-		} catch (e) {
-			console.error('Fallo al actualizar precios o tipos de cambio:', e);
-		} finally {
-			running = null;
-		}
-	})();
+export async function refreshMarketIfStale(db: DatabaseSync, options: { fetch?: Fetch; force?: boolean } = {}): Promise<MarketRefresh> {
+	if (options.force && running) await running;
+	running ??= refreshMarket(db, options).finally(() => {
+		running = null;
+	});
 	return running;
 }
 
@@ -211,8 +230,21 @@ export interface MarketStatus {
 	pricesError: string | null;
 	fxCheckedAt: string | null;
 	fxError: string | null;
+	/** Tickers de la hoja que la última lectura no pudo usar. */
+	pricesUnknown: string[];
+	pricesInvalid: string[];
+}
+
+function skipped(db: DatabaseSync): { unknown: string[]; invalid: string[] } {
+	try {
+		const v = JSON.parse(getSetting(db, 'prices_skipped') ?? '{}');
+		return { unknown: Array.isArray(v.unknown) ? v.unknown : [], invalid: Array.isArray(v.invalid) ? v.invalid : [] };
+	} catch {
+		return { unknown: [], invalid: [] };
+	}
 }
 
 export function marketStatus(db: DatabaseSync): MarketStatus {
-	return { pricesConfigured: Boolean(process.env.PRICES_CSV_URL), pricesCheckedAt: getSetting(db, 'prices_checked_at'), pricesError: getSetting(db, 'prices_error') || null, fxCheckedAt: getSetting(db, 'fx_checked_at'), fxError: getSetting(db, 'fx_error') || null };
+	const { unknown, invalid } = skipped(db);
+	return { pricesUnknown: unknown, pricesInvalid: invalid, pricesConfigured: Boolean(process.env.PRICES_CSV_URL), pricesCheckedAt: getSetting(db, 'prices_checked_at'), pricesError: getSetting(db, 'prices_error') || null, fxCheckedAt: getSetting(db, 'fx_checked_at'), fxError: getSetting(db, 'fx_error') || null };
 }

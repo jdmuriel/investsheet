@@ -3,7 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { openDatabase } from './db.ts';
 import { MIGRATIONS } from './migrations.ts';
 import { currentSchedules, deleteChange, deleteScheduleVersion, listChanges, saveSchedule, scheduleVersions, syncDividendEstimate, updateChange } from './dividends.ts';
-import { fxOn, latestFx, latestQuotes, marketStatus, refreshFx, refreshPrices, saveManualPrice, savePrice } from './market.ts';
+import { fxOn, latestFx, latestQuotes, marketStatus, refreshFx, refreshMarketIfStale, refreshPrices, saveManualPrice, savePrice, setSetting } from './market.ts';
 
 // Todos los datos de estas pruebas son inventados.
 let db: DatabaseSync;
@@ -27,7 +27,7 @@ describe('precios', () => {
 	it('guarda los precios de la hoja por ticker de precios o por ticker, y avisa de los desconocidos', async () => {
 		const csv = 'Ticker,Precio,Moneda,Fecha\nBME:ACME,"12,5",EUR,2030-06-03\nUSCO,330,USD,\nLON:UKCO,1250,GBX,\nNYSE:NADA,5,USD,';
 		const result = await refreshPrices(db, { url: 'x', fetch: serving(csv), today: '2030-06-04' });
-		expect(result).toEqual({ ok: true, updated: 3, unknown: ['NYSE:NADA'] });
+		expect(result).toEqual({ ok: true, updated: 3, unknown: ['NYSE:NADA'], invalid: [] });
 		expect(latestQuotes(db)).toEqual(
 			new Map([
 				[ACME, { date: '2030-06-03', price: 12.5, currency: 'EUR', source: 'sheet' }],
@@ -56,6 +56,38 @@ describe('precios', () => {
 		expect(saveManualPrice(db, ACME, { price: 'caro', date: '2020-06-04' }).ok).toBe(false);
 		saveManualPrice(db, ACME, { price: '', date: '2020-06-04' });
 		expect(db.prepare('SELECT count(*) AS n FROM price WHERE security_id = 1').get()).toEqual({ n: 1 });
+	});
+});
+
+describe('tickers que la lectura no puede usar', () => {
+	it('se guardan con la lectura: sin valor en la aplicación y sin precio válido en la hoja', async () => {
+		await refreshPrices(db, { url: 'x', fetch: serving('Ticker,Precio\nBME:ACME,12,EUR,\nNYSE:NADA,5,USD,\nUSCO,#N/A,USD,'), today: '2030-06-04' });
+		expect(marketStatus(db)).toMatchObject({ pricesUnknown: ['NYSE:NADA'], pricesInvalid: ['USCO'] });
+		await refreshPrices(db, { url: 'x', fetch: serving('BME:ACME,12,EUR,\nUSCO,330,USD,'), today: '2030-06-05' });
+		expect(marketStatus(db)).toMatchObject({ pricesUnknown: [], pricesInvalid: [] });
+	});
+});
+
+describe('puesta al día', () => {
+	it('tras una llamada sin nada que leer, la siguiente forzada sí lee', async () => {
+		const previous = process.env.PRICES_CSV_URL;
+		process.env.PRICES_CSV_URL = 'x';
+		try {
+			const now = new Date().toISOString();
+			setSetting(db, 'prices_checked_at', now);
+			setSetting(db, 'fx_checked_at', now);
+			let reads = 0;
+			const fetch = async () => (reads++, { ok: true, status: 200, text: async () => 'BME:ACME,12,EUR,' });
+			expect(await refreshMarketIfStale(db, { fetch })).toEqual({});
+			expect(reads).toBe(0);
+			const done = await refreshMarketIfStale(db, { fetch, force: true });
+			expect(done.prices).toMatchObject({ ok: true, updated: 1 });
+			expect(reads).toBe(2);
+			expect(latestQuotes(db).get(ACME)).toMatchObject({ price: 12 });
+		} finally {
+			if (previous === undefined) delete process.env.PRICES_CSV_URL;
+			else process.env.PRICES_CSV_URL = previous;
+		}
 	});
 });
 

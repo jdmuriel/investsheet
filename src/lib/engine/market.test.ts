@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { annualDividend, changeEffect, sharesAt } from './dividends.ts';
-import { parseCsv, parseEcbXml, parsePriceCsv } from './market.ts';
+import { parseCsv, parseEcbXml, parsePriceCsv, parsePriceSheet } from './market.ts';
 import { MICRO, type Operation } from './types.ts';
 
 // Todos los datos de estas pruebas son inventados.
@@ -19,6 +19,12 @@ describe('hoja de precios', () => {
 			{ ticker: 'USCO', price: 330.5, currency: 'USD', date: '2030-11-15' },
 			{ ticker: 'LON:UKCO', price: 12.5, currency: 'GBP', date: null }
 		]);
+	});
+
+	it('apunta los tickers de las filas sin precio válido, pero no la fila de títulos', () => {
+		const csv = ['Ticker,Precio,Moneda,Fecha', 'BME:ACME,12,EUR,', 'NYSE:ROTO,#N/A,USD,', 'BME:VACIO,,EUR,', ',5,EUR,'].join('\n');
+		expect(parsePriceSheet(csv).invalid).toEqual(['NYSE:ROTO', 'BME:VACIO']);
+		expect(parsePriceSheet('NYSE:ROTO,#N/A,USD,\nBME:ACME,12,EUR,').invalid).toEqual([]);
 	});
 
 	it('lee las fechas con barras en el orden de la hoja, sea española o estadounidense', () => {

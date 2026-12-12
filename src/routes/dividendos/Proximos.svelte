@@ -17,6 +17,7 @@
 	const amount = (c: CompareRow['current']) => (c ? c[field] : 0);
 	const short = (iso: string) => date(iso).slice(0, 5);
 	const title = (month: string) => monthName(month).replace(/^./, (c) => c.toUpperCase());
+	const paid = (r: UpcomingRow) => !!r.current && !r.estimated;
 
 	function notes(r: UpcomingRow, base: string): string {
 		const out: string[] = [];
@@ -55,7 +56,7 @@
 	{#if m.rows.length === 0}
 		<p class="muted">Sin cobros previstos ni cobrados.</p>
 	{:else}
-		<div class="scroll">
+		<div class="scroll desktop">
 			<table>
 				<colgroup>
 					<col class="w-date" />
@@ -82,11 +83,11 @@
 				<tbody>
 					{#each m.rows as r (r.securityId)}
 						<tr class:late={r.late}>
-							<td class="l" class:estimated={r.estimated} title={dateTitle(r)}>{#if r.date}{r.estimated ? '≈ ' : ''}{date(r.date)}{:else if r.current}—{/if}</td>
+							<td class="l" class:estimated={r.estimated} class:paid={paid(r)} title={dateTitle(r)}>{#if r.date}{r.estimated ? '≈ ' : ''}{date(r.date)}{:else if r.current}—{/if}</td>
 							<td class="l first"><a href={link(page.url, { vista: 'historial', ver: 'valor', valor: r.securityId })} title="Todos los cobros de {r.ticker}">{r.ticker}</a></td>
 							<td>{r.current?.shares == null ? '' : num(r.current.shares)}</td>
 							<td class:estimated={r.estimated}>{r.current ? price(r.current.dps, r.current.currency) : ''}</td>
-							<td class:estimated={r.estimated} title={r.estimated ? 'Previsto con el calendario y las acciones de hoy' : undefined}>{r.current ? eur(amount(r.current)) : ''}</td>
+							<td class:estimated={r.estimated} class:paid={paid(r)} title={r.estimated ? 'Previsto con el calendario y las acciones de hoy' : 'Cobrado'}>{r.current ? eur(amount(r.current)) : ''}</td>
 							<td class="sep">{r.base ? eur(amount(r.base)) : ''}</td>
 							<td class:neg={!isMoved(r) && r.diff < 0} class:moved={isMoved(r)} title={signedEur(r.diff)}>{diffText(r)}</td>
 							<td class="l notes" class:neg={r.late} title={causeDetail(r, field)}>{notes(r, m.base)}</td>
@@ -107,11 +108,30 @@
 				</tfoot>
 			</table>
 		</div>
+		<!-- En el móvil, una línea por cobro en vez de la tabla, que no cabe. -->
+		<ul class="mobile cards">
+			{#each m.rows as r (r.securityId)}
+				{@const note = notes(r, m.base)}
+				<li class:late={r.late}>
+					<div class="line">
+						<span class="when" class:estimated={r.estimated} class:paid={paid(r)} title={dateTitle(r)}>{#if r.date}{r.estimated ? '≈ ' : ''}{short(r.date)}{:else if r.current}—{/if}</span>
+						<a href={link(page.url, { vista: 'historial', ver: 'valor', valor: r.securityId })}>{r.ticker}</a>
+						<span class="amount" class:estimated={r.estimated} class:paid={paid(r)}>{r.current ? `${eur(amount(r.current))} €` : ''}</span>
+					</div>
+					<div class="line sub">
+						<span>{#if r.current}{r.current.shares == null ? '?' : num(r.current.shares)} × {price(r.current.dps, r.current.currency)}{/if}</span>
+						<span>{#if r.base}{monthName(m.base).replace(/ de /, ' ')}: {eur(amount(r.base))} €{/if}</span>
+						<span class:neg={!isMoved(r) && r.diff < 0} class:moved={isMoved(r)}>{diffText(r)}</span>
+					</div>
+					{#if note}<div class="note" class:neg={r.late}>{note}</div>{/if}
+				</li>
+			{/each}
+		</ul>
 	{/if}
 {/each}
 
 <p class="muted">
-	Importes {data.measure === 'neto' ? 'netos' : 'brutos'} en €; lo cobrado por acción, en la moneda del valor. Lo que aún no se ha cobrado va en cursiva: el importe sale del calendario de dividendos con las acciones de hoy, y la fecha (≈) es la del mismo cobro hace un año, pasada al lunes si cae en sábado o domingo. Lo ya cobrado lleva su fecha real.
+	Importes {data.measure === 'neto' ? 'netos' : 'brutos'} en €; lo cobrado por acción, en la moneda del valor. Lo que aún no se ha cobrado va en cursiva: el importe sale del calendario de dividendos con las acciones de hoy, y la fecha (≈) es la del mismo cobro hace un año, pasada al lunes si cae en sábado o domingo. Lo ya cobrado lleva su fecha real y va en verde; lo que debía haberse cobrado y no está anotado, en rojo.
 </p>
 
 <style>
@@ -172,6 +192,9 @@
 		font-style: italic;
 		color: var(--muted);
 	}
+	.paid {
+		color: var(--up-fg);
+	}
 	.notes {
 		color: var(--muted);
 		font-size: 13px;
@@ -192,5 +215,49 @@
 	}
 	.moved {
 		color: var(--accent);
+	}
+	.mobile {
+		display: none;
+	}
+	.cards {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		border-top: 1px solid var(--line);
+		font-variant-numeric: tabular-nums;
+	}
+	.cards li {
+		padding: 0.4rem 0.2rem;
+		border-bottom: 1px solid var(--line);
+	}
+	.cards .line {
+		display: grid;
+		grid-template-columns: 4.5rem 1fr auto;
+		gap: 0.5rem;
+		align-items: baseline;
+	}
+	.cards .sub {
+		grid-template-columns: 1fr auto auto;
+		gap: 0.75rem;
+		font-size: 12px;
+		color: var(--muted);
+	}
+	.cards .amount {
+		text-align: right;
+	}
+	.cards .note {
+		font-size: 12px;
+		color: var(--muted);
+	}
+	.cards .note.neg {
+		color: var(--neg);
+	}
+	@media (max-width: 700px) {
+		.desktop {
+			display: none;
+		}
+		.mobile {
+			display: block;
+		}
 	}
 </style>

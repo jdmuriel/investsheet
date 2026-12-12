@@ -10,10 +10,10 @@
 
 	let { data, form }: PageProps = $props();
 	const TABS = [
+		['proximos', 'Próximos dividendos'],
 		['cambios', 'Cambios de dividendo'],
 		['calendario', 'Calendario previsto'],
-		['historial', 'Historial'],
-		['proximos', 'Próximos dividendos']
+		['historial', 'Historial']
 	] as const;
 </script>
 

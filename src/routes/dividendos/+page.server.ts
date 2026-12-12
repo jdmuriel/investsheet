@@ -8,8 +8,11 @@ import { loadPortfolio } from '#lib/server/portfolio.ts';
 import { getDb, listSecurities, loadOperations } from '#lib/server/store.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-/** Solapas de la página y vistas del historial. La última elegida se recuerda en las cookies `dividendos` e `historial`. */
-const TABS = ['cambios', 'calendario', 'historial', 'proximos'] as const;
+/**
+ * Solapas de la página y vistas del historial. La última elegida se recuerda en las cookies `dividendos` e `historial`;
+ * sin cookie, la primera de la lista.
+ */
+const TABS = ['proximos', 'cambios', 'calendario', 'historial'] as const;
 const VIEWS = ['evolucion', 'mes', 'valor', 'tabla'] as const;
 export type Tab = (typeof TABS)[number];
 export type View = (typeof VIEWS)[number];

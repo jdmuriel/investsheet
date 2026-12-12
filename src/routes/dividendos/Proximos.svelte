@@ -36,6 +36,15 @@
 	}
 </script>
 
+<!-- Estado del cobro: ✓ ya cobrado, ✗ debía haberse cobrado y no está anotado. -->
+{#snippet mark(r: UpcomingRow)}
+	{#if paid(r)}
+		<svg class="mark paid" viewBox="0 0 16 16" role="img" aria-label="Cobrado"><path d="M2.5 8.5l3.5 3.5 7.5-8" /></svg>
+	{:else if r.late}
+		<svg class="mark late" viewBox="0 0 16 16" role="img" aria-label="No anotado"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+	{/if}
+{/snippet}
+
 <div class="bar">
 	<span role="group" aria-label="Importe" class="seg">
 		{#each [['bruto', 'Bruto'], ['neto', 'Neto']] as [key, label] (key)}
@@ -61,7 +70,9 @@
 				<colgroup>
 					<col class="w-date" />
 					<col class="w-ticker" />
-					<col span="5" class="w-num" />
+					<col class="w-shares" />
+					<col span="3" class="w-num" />
+					<col class="w-diff" />
 					<col />
 				</colgroup>
 				<thead>
@@ -83,11 +94,11 @@
 				<tbody>
 					{#each m.rows as r (r.securityId)}
 						<tr class:late={r.late}>
-							<td class="l" class:estimated={r.estimated} class:paid={paid(r)} title={dateTitle(r)}>{#if r.date}{r.estimated ? '≈ ' : ''}{date(r.date)}{:else if r.current}—{/if}</td>
+							<td class="l" class:estimated={r.estimated} title={dateTitle(r)}>{@render mark(r)}{#if r.date}{r.estimated ? '≈ ' : ''}{short(r.date)}{:else if r.current}—{/if}</td>
 							<td class="l first"><a href={link(page.url, { vista: 'historial', ver: 'valor', valor: r.securityId })} title="Todos los cobros de {r.ticker}">{r.ticker}</a></td>
 							<td>{r.current?.shares == null ? '' : num(r.current.shares)}</td>
 							<td class:estimated={r.estimated}>{r.current ? price(r.current.dps, r.current.currency) : ''}</td>
-							<td class:estimated={r.estimated} class:paid={paid(r)} title={r.estimated ? 'Previsto con el calendario y las acciones de hoy' : 'Cobrado'}>{r.current ? eur(amount(r.current)) : ''}</td>
+							<td class:estimated={r.estimated} title={r.estimated ? 'Previsto con el calendario y las acciones de hoy' : 'Cobrado'}>{r.current ? eur(amount(r.current)) : ''}</td>
 							<td class="sep">{r.base ? eur(amount(r.base)) : ''}</td>
 							<td class:neg={!isMoved(r) && r.diff < 0} class:moved={isMoved(r)} title={signedEur(r.diff)}>{diffText(r)}</td>
 							<td class="l notes" class:neg={r.late} title={causeDetail(r, field)}>{notes(r, m.base)}</td>
@@ -114,9 +125,9 @@
 				{@const note = notes(r, m.base)}
 				<li class:late={r.late}>
 					<div class="line">
-						<span class="when" class:estimated={r.estimated} class:paid={paid(r)} title={dateTitle(r)}>{#if r.date}{r.estimated ? '≈ ' : ''}{short(r.date)}{:else if r.current}—{/if}</span>
+						<span class="when" class:estimated={r.estimated} title={dateTitle(r)}>{@render mark(r)}{#if r.date}{r.estimated ? '≈ ' : ''}{short(r.date)}{:else if r.current}—{/if}</span>
 						<a href={link(page.url, { vista: 'historial', ver: 'valor', valor: r.securityId })}>{r.ticker}</a>
-						<span class="amount" class:estimated={r.estimated} class:paid={paid(r)}>{r.current ? `${eur(amount(r.current))} €` : ''}</span>
+						<span class="amount" class:estimated={r.estimated}>{r.current ? `${eur(amount(r.current))} €` : ''}</span>
 					</div>
 					<div class="line sub">
 						<span>{#if r.current}{r.current.shares == null ? '?' : num(r.current.shares)} × {price(r.current.dps, r.current.currency)}{/if}</span>
@@ -131,7 +142,7 @@
 {/each}
 
 <p class="muted">
-	Importes {data.measure === 'neto' ? 'netos' : 'brutos'} en €; lo cobrado por acción, en la moneda del valor. Lo que aún no se ha cobrado va en cursiva: el importe sale del calendario de dividendos con las acciones de hoy, y la fecha (≈) es la del mismo cobro hace un año, pasada al lunes si cae en sábado o domingo. Lo ya cobrado lleva su fecha real y va en verde; lo que debía haberse cobrado y no está anotado, en rojo.
+	Importes {data.measure === 'neto' ? 'netos' : 'brutos'} en €; lo cobrado por acción, en la moneda del valor. Lo que aún no se ha cobrado va en cursiva: el importe sale del calendario de dividendos con las acciones de hoy, y la fecha (≈) es la del mismo cobro hace un año, pasada al lunes si cae en sábado o domingo. Lo ya cobrado lleva su fecha real y ✓; lo que debía haberse cobrado y no está anotado, ✗.
 </p>
 
 <style>
@@ -167,16 +178,25 @@
 	/* Mismas columnas en las dos tablas, para comparar un mes con otro. */
 	table {
 		table-layout: fixed;
-		min-width: 66rem;
+		min-width: 46rem;
 	}
 	.w-date {
-		width: 8rem;
+		width: 5.5rem;
 	}
-	.w-ticker {
-		width: 6.5rem;
+	.w-ticker,
+	.w-shares {
+		width: 4.5rem;
 	}
 	.w-num {
-		width: 7rem;
+		width: 5rem;
+	}
+	.w-diff {
+		width: 6rem;
+	}
+	/* Las cabeceras se parten en dos líneas para no ensanchar las columnas (más específico que el `nowrap` común). */
+	:global(.dividendos) thead th {
+		white-space: normal;
+		vertical-align: bottom;
 	}
 	th.group {
 		text-align: center;
@@ -192,8 +212,22 @@
 		font-style: italic;
 		color: var(--muted);
 	}
-	.paid {
-		color: var(--up-fg);
+	.mark {
+		width: 0.95em;
+		height: 0.95em;
+		margin-right: 0.3em;
+		vertical-align: -0.12em;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 2.6;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+	}
+	.mark.paid {
+		color: var(--up-strong);
+	}
+	.mark.late {
+		color: var(--neg);
 	}
 	.notes {
 		color: var(--muted);
@@ -232,7 +266,7 @@
 	}
 	.cards .line {
 		display: grid;
-		grid-template-columns: 4.5rem 1fr auto;
+		grid-template-columns: 5.25rem 1fr auto;
 		gap: 0.5rem;
 		align-items: baseline;
 	}

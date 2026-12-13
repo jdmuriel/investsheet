@@ -321,6 +321,7 @@ Tareas que el propietario ha decidido dejar para mucho más adelante; no se abor
 | 2026-12-12 | M3.17 (2.0.1): «Próximos dividendos» salía con la tabla muy ancha en el móvil; ahora es una lista por debajo de 700 px, y lo ya cobrado va en verde en las dos vistas. Comprobado con Playwright a 390 y 1.280 px. Fusionado en `main` y desplegado. |
 | 2026-12-12 | M3.18 (2.0.2): a petición del propietario, «Próximos dividendos» es la primera solapa de `/dividendos`. Fusionado en `main` y desplegado. |
 | 2026-12-12 | M3.19 (2.0.3): iconos ✓ y ✗ en los próximos dividendos, tabla más estrecha entre 700 y 1.100 px y menú de tres rayas en el móvil. Comprobado con Playwright a 390, 800 y 1.280 px. Fusionado en `main` y desplegado. |
+| 2026-12-13 | `diseno.md` al día con las 2.0.1 a 2.0.3: orden de las solapas de dividendos, menú plegado y listas del móvil, iconos de los próximos dividendos. |
 
 ## Ideas para más adelante
 

@@ -18,7 +18,7 @@ Anota una operación en la aplicación de producción llamando directamente a la
 
 Datos que se esperan: **tipo**, **fecha**, **cuenta**, **ticker**, **nº de acciones**, **importe** (o precio por acción), **retención** si la hay y **tipo de cambio** si la moneda no es EUR.
 
-- Fecha sin año → el año en curso (si eso la deja en el futuro, el anterior).
+- Fecha sin año → el año en curso (si eso la deja en el futuro, el anterior). Sin fecha, no pongas la de hoy: pregúntala junto con lo demás que falte.
 - `16*0.27 = 4.32$` significa 16 acciones, 0,27 por acción, importe bruto 4,32 en USD. `$` = USD, `€` = EUR, `£` = GBP (pence: GBX si así lo dice el usuario).
 - «ret.» o «retención» es la retención; «cambio» o «tipo de cambio» es el `fxRate`.
 - Si falta algo **imprescindible** (tipo, cuenta, ticker, importe o precio, y el cambio en moneda distinta del euro), pregúntalo todo junto en un solo mensaje, con `AskUserQuestion` si encaja. No inventes el tipo de cambio: el del broker difiere del BCE.
@@ -26,13 +26,13 @@ Datos que se esperan: **tipo**, **fecha**, **cuenta**, **ticker**, **nº de acci
 
 ### Cartera
 
-La API trabaja por cartera (`{cartera}` = id o nombre). Cuentas actuales:
+La API trabaja por cartera (`{portfolio}` = id o nombre). Cuentas actuales (la lista al día está en `GET /api/v1`, clave `portfolios`):
 
 | Cartera | Cuentas |
 |---|---|
 | 1 (Principal) | `ING`, `IBUSD`, `IBEUR`, `DEGIRO` |
-| 2 | `MYINV`, `DEGIRO2`, `DEGIRO` |
-| 3 | `MYINV`, `DEGIRO` |
+| 2 | `MYINV`, `DEGIRO2`, `DEGIRO`, `DEPMYINV` |
+| 3 | `MYINV`, `DEGIRO`, `DEPMYINV` |
 
 Si no se nombra cartera, es la 1. Si la cuenta existe en varias (`DEGIRO`, `MYINV`) y el usuario no la ha dicho, mira qué cartera tiene el valor en esa cuenta: `GET /portfolios/{id}/operations?security=TICKER&account=CUENTA&limit=1` en cada una. Si lo tiene una sola, es esa; si no, pregunta.
 

@@ -155,7 +155,7 @@
 	<p class="warning">Sin precio o sin tipo de cambio: {t.unpriced.join(', ')}. No cuentan en el valor de mercado. Estado de la última lectura en <a href="/precios">Precios</a>.</p>
 {/if}
 {#if t.unscheduled.length}
-	<p class="warning">Sin calendario de dividendos: {t.unscheduled.join(', ')}. Se añade en <a href="/dividendos">Dividendos</a>.</p>
+	<p class="warning">Sin calendario de dividendos: {t.unscheduled.join(', ')}. Se añade en <a href="/dividendos?vista=calendario">Dividendos</a>.</p>
 {/if}
 
 <dl class="tiles">
@@ -363,7 +363,7 @@
 				<tr><th class="l" scope="row">Año</th><td>{price(r.dpa)}</td><td>{eur(r.dividendGross)}</td></tr>
 			</tfoot>
 		</table>
-		<p class="muted">Con las {num(r.shares)} acciones de hoy. El calendario se cambia en <a href="/dividendos">Dividendos</a>.</p>
+		<p class="muted">Con las {num(r.shares)} acciones de hoy. El calendario se cambia en <a href="/dividendos?vista=calendario">Dividendos</a>.</p>
 	</Dialog>
 {/if}
 

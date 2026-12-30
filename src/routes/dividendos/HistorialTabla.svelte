@@ -24,6 +24,8 @@
 		}
 		return out;
 	});
+	/** Total de toda la historia de cada valor. */
+	const all = $derived(data.securities.map((_, i) => groups.reduce((a, g) => a + g.totals[i], 0)));
 	let collapsed = $state<Record<string, boolean>>({});
 </script>
 
@@ -56,6 +58,15 @@
 				</tr>
 			{/each}
 		</tbody>
+		{#if data.measure !== 'dpa'}
+			<tfoot>
+				<tr>
+					<td class="l first">Total{data.firstMonth && data.lastMonth && data.firstMonth.slice(0, 4) !== data.lastMonth.slice(0, 4) ? ` ${data.firstMonth.slice(0, 4)}–${data.lastMonth.slice(0, 4)}` : ''}</td>
+					<td class="total">{eur(all.reduce((a, b) => a + b, 0))}</td>
+					{#each all as t, i (i)}<td>{eur(t, true)}</td>{/each}
+				</tr>
+			</tfoot>
+		{/if}
 	</table>
 </div>
 <p class="muted">
@@ -72,7 +83,8 @@
 		background: var(--bg);
 		z-index: 1;
 	}
-	thead .first {
+	thead .first,
+	tfoot .first {
 		background: var(--soft);
 		z-index: 2;
 	}

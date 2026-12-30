@@ -28,7 +28,7 @@
 	<button type="button" class="toggle" aria-label="Menú" aria-expanded={menuOpen} aria-controls="menu" onclick={() => (menuOpen = !menuOpen)}>
 		<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14" /></svg>
 	</button>
-	<nav id="menu"><a href="/">Cartera</a> <a href="/movimientos">Movimientos</a> <a href="/dividendos">Dividendos</a> <a href="/seleccion">Selección</a> <a href="/conciliacion">Conciliación</a> <a href="/ajustes">Ajustes</a></nav>
+	<nav id="menu"><a href="/">Cartera</a> <a href="/movimientos">Movimientos</a> <a href="/dividendos?vista=proximos">Dividendos</a> <a href="/seleccion">Selección</a> <a href="/conciliacion">Conciliación</a> <a href="/ajustes">Ajustes</a></nav>
 	{#if data.portfolios.length > 1}
 		<form method="GET" action={target} class="portfolio">
 			{#each kept as [key, value] (key)}<input type="hidden" name={key} {value} />{/each}

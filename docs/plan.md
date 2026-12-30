@@ -171,6 +171,7 @@ Lista de cambios tras usar la aplicación. **Toda hecha y desplegada el 2026-11-
 - [x] **M3.17** «Próximos dividendos» en el móvil: la tabla medía más de 1.000 px de ancho (66rem mínimo, con las notas); por debajo de 700 px se sustituye por una lista de una línea por cobro (fecha, valor e importe; debajo acciones × dividendo, el mismo mes del año anterior y la diferencia, y las notas). Lo ya cobrado va en verde (fecha e importe), como en rojo lo que debía haberse cobrado. 2.0.1. 🟢
 - [x] **M3.18** «Próximos dividendos» pasa a ser la primera solapa de `/dividendos` y la que se abre sin cookie (la última elegida se sigue recordando). 2.0.2. 🟢
 - [x] **M3.19** Retoques pedidos el 12/12: en «Próximos dividendos», la tabla cabe desde 700 px (columnas más estrechas, fecha sin año, cabeceras en dos líneas) y lo cobrado lleva un ✓ verde y lo no anotado pasada su fecha una ✗ roja, en vez del texto en verde, que se veía poco. En el móvil (hasta 700 px), el menú superior se pliega tras un botón de tres rayas, con la cartera a la vista; se cierra al cambiar de pantalla o con Esc. 2.0.3. 🟢
+- [x] **M3.20** Pedido el 30/12: el menú «Dividendos» abre siempre «Próximos dividendos» (los demás enlaces internos van a su solapa: la portada al calendario, el guardado de un cambio a «Cambios»; sin `?vista=` se sigue abriendo la última). En el historial, «Tabla completa» y «Valor» acaban con una fila del total de toda la historia (en «Valor», también por acción si todos los años van en la misma moneda). 2.1.0. 🟢
 
 ## Aplazado
 
@@ -322,6 +323,7 @@ Tareas que el propietario ha decidido dejar para mucho más adelante; no se abor
 | 2026-12-12 | M3.18 (2.0.2): a petición del propietario, «Próximos dividendos» es la primera solapa de `/dividendos`. Fusionado en `main` y desplegado. |
 | 2026-12-12 | M3.19 (2.0.3): iconos ✓ y ✗ en los próximos dividendos, tabla más estrecha entre 700 y 1.100 px y menú de tres rayas en el móvil. Comprobado con Playwright a 390, 800 y 1.280 px. Fusionado en `main` y desplegado. |
 | 2026-12-13 | `diseno.md` al día con las 2.0.1 a 2.0.3: orden de las solapas de dividendos, menú plegado y listas del móvil, iconos de los próximos dividendos. |
+| 2026-12-30 | M3.20 (2.1.0): menú «Dividendos» a «Próximos dividendos» y total de toda la historia en «Tabla completa» y «Valor» del historial. Comprobado con Playwright sobre datos inventados. Skill `add_movement` al día con la API en inglés (rutas `/operations/{id}`, `{portfolio}`, cuentas `DEPMYINV`); sin fecha dictada, pregunta en vez de poner la de hoy. En la rama, pendiente del visto bueno para fusionar. |
 
 ## Ideas para más adelante
 

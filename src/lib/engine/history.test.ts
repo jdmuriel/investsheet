@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addMonths, buildHistory, compareMonth, comparisonText, evolution, securityHistory, yearTotals, type Payment } from './history.ts';
+import { addMonths, buildHistory, compareMonth, comparisonText, evolution, securityHistory, securityHistoryTotal, yearTotals, type Payment } from './history.ts';
 
 // Datos inventados.
 let next = 1;
@@ -40,6 +40,18 @@ describe('historial por meses', () => {
 		expect(rows.map((r) => r.year)).toEqual([2031, 2030]);
 		expect(rows[1]).toMatchObject({ gross: 6000, shares: 100, currency: 'EUR' });
 		expect(rows[1].months[2]?.gross).toBe(6000);
+	});
+	it('total de toda la historia de un valor', () => {
+		const t = securityHistoryTotal(securityHistory(h, id('AAA')));
+		expect(t).toMatchObject({ gross: 12600, net: Math.round(5000 * 0.81) + Math.round(1000 * 0.81) + Math.round(6600 * 0.81), currency: 'EUR' });
+		expect(t.dps).toBeCloseTo(1.15);
+	});
+	it('sin total por acción si cambia la moneda entre años', () => {
+		const mixed = buildHistory([pay('2030-05-01', 'MIX', 10, 1, 1000, 'USD'), pay('2031-05-01', 'MIX', 10, 1, 900, 'EUR')]);
+		expect(securityHistoryTotal(securityHistory(mixed, id('MIX')))).toMatchObject({ gross: 1900, dps: null, currency: null });
+	});
+	it('sin cobros, total cero', () => {
+		expect(securityHistoryTotal([])).toEqual({ gross: 0, net: 0, dps: null, currency: null });
 	});
 });
 

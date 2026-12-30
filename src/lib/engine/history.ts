@@ -414,3 +414,17 @@ export function securityHistory(h: History, securityId: number): { year: number;
 			};
 		});
 }
+
+/**
+ * Total de toda la historia de un valor a partir de sus filas por año: bruto y neto en céntimos de euro, y lo cobrado por acción
+ * sumado solo si todos los años lo tienen y en la misma moneda.
+ */
+export function securityHistoryTotal(rows: ReturnType<typeof securityHistory>): { gross: Cents; net: Cents; dps: number | null; currency: string | null } {
+	const currency = rows.length && rows.every((r) => r.currency != null && r.currency === rows[0].currency) ? rows[0].currency : null;
+	return {
+		gross: rows.reduce((a, r) => a + r.gross, 0),
+		net: rows.reduce((a, r) => a + r.net, 0),
+		dps: currency != null && rows.every((r) => r.dps != null) ? rows.reduce((a, r) => a + r.dps!, 0) : null,
+		currency
+	};
+}

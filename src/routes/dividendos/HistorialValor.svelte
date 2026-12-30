@@ -12,6 +12,8 @@
 	const money = $derived(data.measure === 'neto' ? 'net' : 'gross');
 	const max = $derived(Math.max(1, ...data.rows.map((r) => r[money])));
 	const show = (c: Cell | null) => (!c ? '' : data.measure === 'dpa' ? price(c.dps, c.currency) : eur(c[money]));
+	/** Años que abarca el total, del primero al último con cobros. */
+	const span = $derived(data.rows.length > 1 ? ` ${data.rows.at(-1)!.year}–${data.rows[0].year}` : '');
 	const tip = (c: Cell | null) => (c ? `${c.shares == null ? '?' : num(c.shares)} acciones × ${price(c.dps, c.currency)} = ${eur(c.gross)} € bruto, ${eur(c.net)} € neto${c.count > 1 ? ` (${c.count} cobros)` : ''}` : undefined);
 </script>
 
@@ -60,6 +62,15 @@
 					</tr>
 				{/each}
 			</tbody>
+			<tfoot>
+				<tr>
+					<td class="l">Total{span}</td>
+					<td colspan="12"></td>
+					<td class="total">{data.measure === 'dpa' ? (data.total.dps == null ? '' : price(data.total.dps, data.total.currency)) : eur(data.total[money])}</td>
+					<td></td>
+					<td class="l bar-col"></td>
+				</tr>
+			</tfoot>
 		</table>
 	</div>
 	<p class="muted">

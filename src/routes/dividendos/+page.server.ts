@@ -1,6 +1,6 @@
 import { error, redirect } from '@sveltejs/kit';
 import { annualDividend, changeEffect, sharesAt } from '#lib/engine/dividends.ts';
-import { addMonths, compareMonth, comparisonText, evolution, monthOf, securityHistory, yearTotals, type Measure } from '#lib/engine/history.ts';
+import { addMonths, compareMonth, comparisonText, evolution, monthOf, securityHistory, securityHistoryTotal, yearTotals, type Measure } from '#lib/engine/history.ts';
 import { expectedPayments, upcomingDividends } from '#lib/engine/upcoming.ts';
 import { deleteChange, listChanges } from '#lib/server/dividends.ts';
 import { loadHistory } from '#lib/server/history.ts';
@@ -124,7 +124,8 @@ export const load: PageServerLoad = ({ url, locals, cookies }) => {
 	if (view === 'valor') {
 		const asked = Number(url.searchParams.get('valor'));
 		const securityId = history.tickers.has(asked) ? asked : (securities[0]?.id ?? null);
-		return { ...common, view, securities, securityId, rows: securityId == null ? [] : securityHistory(history, securityId) };
+		const rows = securityId == null ? [] : securityHistory(history, securityId);
+		return { ...common, view, securities, securityId, rows, total: securityHistoryTotal(rows) };
 	}
 
 	// Tabla completa: un mes por fila (del más reciente al más antiguo) y un valor por columna.

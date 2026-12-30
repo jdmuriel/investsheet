@@ -33,7 +33,7 @@ export const actions: Actions = {
 		const raw = rawFromForm(await request.formData());
 		const result = saveSchedule(getDb(), security.id, raw);
 		if (!result.ok) return fail(400, { errors: result.errors, raw });
-		redirect(303, `/dividendos?anio=${(raw.date ?? '').slice(0, 4)}`);
+		redirect(303, `/dividendos?vista=cambios&anio=${(raw.date ?? '').slice(0, 4)}`);
 	},
 	borrarVersion: async ({ request, params }) => {
 		const security = securityFrom(params.id);

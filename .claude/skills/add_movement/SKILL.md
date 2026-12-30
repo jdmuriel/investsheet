@@ -94,7 +94,7 @@ Ejemplo (datos inventados):
 
 En pocas líneas: cartera, id de la operación, descripción, fecha y cuenta; bruto y retención en la moneda de origen con el cambio; bruto, retención y neto en euros. No repitas el saldo de la cuenta salvo que lo pidan.
 
-Para corregir una operación recién anotada: `GET /operaciones/{id}` (sus `fields`), cambia lo necesario y `PUT /operaciones/{id}` con **todos** los campos y `Content-Type: application/json`. Para borrarla: `DELETE /operaciones/{id}?confirm=1` con la misma cabecera, solo si el usuario lo pide.
+Para corregir una operación recién anotada: `GET /operations/{id}` (sus `fields`), cambia lo necesario y `PUT /operations/{id}` con **todos** los campos y `Content-Type: application/json`. Para borrarla: `DELETE /operations/{id}?confirm=1` con la misma cabecera, solo si el usuario lo pide.
 
 ## Privacidad
 

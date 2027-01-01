@@ -21,11 +21,11 @@ export function setSetting(db: DatabaseSync, key: string, value: string): void {
 
 // ---------- Precios ----------
 
-/** Último precio conocido de cada valor. */
-export function latestQuotes(db: DatabaseSync): Map<number, StoredQuote> {
+/** Último precio conocido de cada valor en `date` o antes (por defecto, el más reciente). */
+export function latestQuotes(db: DatabaseSync, date = '9999-12-31'): Map<number, StoredQuote> {
 	const rows = db
-		.prepare('SELECT p.security_id AS id, p.date, p.price, p.currency, p.source FROM price p WHERE p.date = (SELECT max(date) FROM price WHERE security_id = p.security_id)')
-		.all() as unknown as ({ id: number } & StoredQuote)[];
+		.prepare('SELECT p.security_id AS id, p.date, p.price, p.currency, p.source FROM price p WHERE p.date = (SELECT max(date) FROM price WHERE security_id = p.security_id AND date <= ?)')
+		.all(date) as unknown as ({ id: number } & StoredQuote)[];
 	return new Map(rows.map(({ id, ...quote }) => [id, quote]));
 }
 
@@ -128,6 +128,12 @@ export async function refreshPrices(db: DatabaseSync, options: { url?: string; f
 		throw e;
 	}
 	return finish({ ok: true, updated, unknown, invalid });
+}
+
+/** Años anteriores a `year` con algún precio guardado de diciembre: aquellos cuyo cierre se puede valorar. */
+export function yearEndsWithPrices(db: DatabaseSync, year: number): number[] {
+	const rows = db.prepare("SELECT DISTINCT substr(date, 1, 4) AS y FROM price WHERE substr(date, 6, 2) = '12' AND date < ? ORDER BY y DESC").all(`${year}-01-01`) as { y: string }[];
+	return rows.map((r) => Number(r.y));
 }
 
 // ---------- Tipos de cambio ----------

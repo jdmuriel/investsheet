@@ -241,7 +241,8 @@ Al abrir el cuadro de cartera, la aplicación lee `actual` si la última lectura
 | `/conciliacion` | Saldo real de cada cuenta frente al calculado, e historial de conciliaciones | RF-12 |
 | `/ajustes` | Cuentas (`/ajustes/cuentas`), valores (`/ajustes/valores` y su ficha), objetivos anuales (`/ajustes/objetivos`), conectores MCP autorizados (`/ajustes/conectores`), importación desde MyInvestor (`/ajustes/myinvestor`, [myinvestor.md](myinvestor.md)), importación de los datos de la hoja que no son operaciones, exportación de validación, descarga de copia y restauración | RF-47, RF-49 |
 | `/valores` | *Pendiente (3.1)*: lista de valores en estudio y ficha de cada uno | RF-27 a RF-30 |
-| `/informes` | *Pendiente (fase 4)*: top 50 y su evolución, evolución de la inversión, crecimiento de dividendos | RF-37, RF-39, RF-40 |
+| `/analisis` | Solapas de análisis (`?vista=`; sin ella, la última recordada). «Ranking» (solapa `Análisis cartera` de la hoja): valores por valor de mercado con país, peso, coste reducido, P/G, dividendo bruto previsto y su peso, ordenable por cualquier columna; hoy o al cierre de un año anterior con precios de diciembre (`?anio=`), con el cuadro de cartera calculado a esa fecha (`loadPortfolio` con `asOf`: operaciones, último precio, cambio y calendario de ese día o anteriores) | RF-37 (en parte) |
+| `/informes` | *Pendiente (fase 4)*: evolución del top 50, evolución de la inversión | RF-37, RF-39 |
 
 Rutas sin pantalla: `/auth/login`, `/auth/callback` y `/auth/logout` (inicio de sesión), `/health` (comprobación de salud de Fly), `/api/v1/…` (API, [api.md](api.md)), `/mcp` y `/oauth/…` (conector MCP, [mcp.md](mcp.md)), y `/ajustes/copia` y `/ajustes/validacion` (descargas).
 

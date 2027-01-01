@@ -20,15 +20,18 @@ export interface PortfolioData extends PortfolioView {
 	fx: { currency: string; rate: number; date: string }[];
 }
 
-/** `today` (AAAA-MM-DD) fija el mes en que empieza la previsión. */
-export function loadPortfolio(db: DatabaseSync, portfolioId: number, today: string): PortfolioData {
-	const { state } = run(loadOperations(portfolioId, db));
-	const fx = latestFx(db);
+/**
+ * `today` (AAAA-MM-DD) fija el mes en que empieza la previsión. Con `asOf`, la cartera tal como estaba al final de ese día:
+ * las operaciones hasta entonces, y el último precio, cambio y calendario de dividendos guardados en esa fecha o antes.
+ */
+export function loadPortfolio(db: DatabaseSync, portfolioId: number, today: string, asOf?: string): PortfolioData {
+	const { state } = run(loadOperations(portfolioId, db), { until: asOf });
+	const fx = latestFx(db, asOf);
 	const view = portfolioView({
 		state,
 		securities: listSecurityInfo(db),
-		quotes: latestQuotes(db),
-		schedules: currentSchedules(db),
+		quotes: latestQuotes(db, asOf),
+		schedules: currentSchedules(db, asOf),
 		fx: new Map([...fx].map(([currency, r]) => [currency, r.rate])),
 		cash: listAccounts(portfolioId, db).map((a) => ({ currency: a.currency, amount: state.cash.get(a.id) ?? 0 })),
 		month: Number(today.slice(5, 7))

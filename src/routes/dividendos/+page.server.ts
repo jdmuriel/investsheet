@@ -85,7 +85,7 @@ export const load: PageServerLoad = ({ url, locals, cookies }) => {
 	}
 
 	if (tab === 'crecimiento') {
-		// Crecimiento de un año completo frente al anterior: orgánico, compras, arrastre y divisa (RF-40).
+		// Crecimiento de un año completo frente al anterior: orgánico, compras y ventas del año y del anterior, y divisa (RF-40).
 		const money: Measure = measureAsked === 'neto' ? 'neto' : 'bruto';
 		const { history, splits, heldIn } = loadHistory(db, portfolioId);
 		const years = growthYears(history, currentYear - 1);

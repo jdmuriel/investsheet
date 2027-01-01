@@ -10,13 +10,13 @@
  *   si bajan), y orgánico = el resto, es decir, las acciones comunes × la variación del dividendo por acción.
  * - Un cobro sin pareja es orgánico si en la fecha del otro año se tenían acciones (dividendo nuevo, extraordinario,
  *   suspendido o recortado a cero) y efecto de las acciones si no (compra o venta).
- * - El efecto de las acciones se parte en el arrastre del año anterior (de las acciones del cobro del año anterior a las
+ * - El efecto de las acciones se parte en compras y ventas del año anterior (de las acciones del cobro del año anterior a las
  *   del 1 de enero: lo comprado o vendido el año anterior, que ahora cobra o deja de cobrar el año completo) y las
  *   compras o ventas del año (de las del 1 de enero a las del cobro).
  * - Lo que queda, incluidos los redondeos y, en neto, los cambios de retención, va al orgánico, de modo que
- *   orgánico + compras + arrastre + divisa = diferencia exacta.
+ *   orgánico + compras y ventas de los dos años + divisa = diferencia exacta.
  *
- * Orgánico más arrastre es lo que daba el método de años anteriores (dividendo del año con las acciones del 1 de
+ * Orgánico más compras y ventas del año anterior es lo que daba el método de años anteriores (dividendo del año con las acciones del 1 de
  * enero menos lo cobrado el año anterior) cuando no hay ventas ni divisas.
  * Puro: recibe el historial ya construido y las acciones de cada valor a fin de mes. Importes en céntimos de euro.
  */
@@ -53,6 +53,27 @@ export interface GrowthParts {
 	unexplained: Cents;
 }
 
+/**
+ * Un cobro del año analizado con su pareja del año anterior, o uno de los dos solo, con lo que aporta a cada parte.
+ * Sirve para explicar de dónde sale cada cifra.
+ */
+export interface GrowthStep {
+	/** Meses (1 a 12) del cobro en cada año; nulo si no lo hay. */
+	monthOld: number | null;
+	monthNow: number | null;
+	/** Acciones y dividendo por acción (en la moneda del valor, ajustados por splits) e importe cobrado en la medida elegida. */
+	old: { shares: number; dps: number; amount: Cents } | null;
+	now: { shares: number; dps: number; amount: Cents } | null;
+	/** En un cobro sin pareja, acciones que se tenían a fin del mismo mes del otro año. */
+	heldOther: number | null;
+	/** Euros por acción con que se valora el cambio de acciones (en céntimos, en la medida elegida y al cambio del año anterior). */
+	value: number;
+	/** Aportación a cada parte, en céntimos redondeados. */
+	organic: Cents;
+	purchases: Cents;
+	carry: Cents;
+}
+
 export interface GrowthRow extends GrowthParts {
 	securityId: number;
 	ticker: string;
@@ -66,6 +87,13 @@ export interface GrowthRow extends GrowthParts {
 	dpsChange: number | null;
 	diff: Cents;
 	cause: GrowthCause;
+	/** Detalle cobro a cobro, en orden de mes (vacío en `sin-datos`). */
+	steps: GrowthStep[];
+	/** Cambio medio de cada año (moneda por euro, del bruto), si el valor no es en euros y cobra los dos años. */
+	fxBase: number | null;
+	fxCurrent: number | null;
+	/** Lo cobrado en el año analizado, pasado al cambio medio del anterior. */
+	atOldRate: Cents | null;
 }
 
 export interface Growth extends GrowthParts {
@@ -87,6 +115,7 @@ interface Slot {
 	month: number;
 	shares: number;
 	dps: number;
+	amount: Cents;
 }
 
 interface Side {
@@ -122,7 +151,7 @@ function side(h: History, id: number, year: number, m: Measure, splits: Split[],
 		local: cells.reduce((a, [, c]) => a + c.shares! * c.dps!, 0),
 		slots: cells.map(([i, c]) => {
 			const f = splitFactor(splits, id, monthKey(year, i), end);
-			return { month: i, shares: c.shares! * f, dps: c.dps! / f };
+			return { month: i, shares: c.shares! * f, dps: c.dps! / f, amount: value(c, m) };
 		}),
 		currency
 	};
@@ -178,7 +207,11 @@ export function growth(h: History, year: number, m: Measure, opts: GrowthOptions
 			purchases: 0,
 			carry: 0,
 			fx: 0,
-			unexplained: 0
+			unexplained: 0,
+			steps: [],
+			fxBase: null,
+			fxCurrent: null,
+			atOldRate: null
 		};
 		if (b === 'sin-datos' || c === 'sin-datos' || (b && c && b.currency !== c.currency)) {
 			row.cause = 'sin-datos';
@@ -204,16 +237,32 @@ function split(row: GrowthRow, b: Side | null, c: Side | null, start: number, ye
 	const e0 = b ? b.amount / b.local : 0;
 	let shares = 0;
 	let carry = 0;
-	/** Efecto de pasar de `q0` a `q1` acciones con un valor por acción `v`, con la parte que va por las acciones del 1 de enero. */
-	const move = (q0: number, q1: number, v: number) => {
-		shares += (q1 - q0) * v;
-		carry += (clamp(start, Math.min(q0, q1), Math.max(q0, q1)) - q0) * v;
+	const steps: GrowthStep[] = [];
+	/**
+	 * Un cobro (o pareja): pasa de `q0` a `q1` acciones valoradas a `v` euros por acción, y de `before` a `after` euros
+	 * en total (el año analizado al cambio del anterior). La parte de las acciones que va por las del 1 de enero es del año anterior.
+	 */
+	const step = (o: Slot | null, n: Slot | null, q0: number, q1: number, v: number, before: number, after: number, heldOther: number | null) => {
+		const sh = (q1 - q0) * v;
+		const ca = (clamp(start, Math.min(q0, q1), Math.max(q0, q1)) - q0) * v;
+		shares += sh;
+		carry += ca;
+		const info = (x: Slot | null) => x && { shares: x.shares, dps: x.dps, amount: x.amount };
+		steps.push({ monthOld: o?.month ?? null, monthNow: n?.month ?? null, old: info(o), now: info(n), heldOther, value: v, organic: Math.round(after - before - sh), purchases: Math.round(sh - ca), carry: Math.round(ca) });
 	};
 	const { pairs, onlyOld, onlyNow } = pair(b?.slots ?? [], c?.slots ?? []);
-	for (const [o, n] of pairs) move(o.shares, n.shares, n.shares >= o.shares ? n.dps * e1 : o.dps * e0);
+	for (const [o, n] of pairs) step(o, n, o.shares, n.shares, n.shares >= o.shares ? n.dps * e1 : o.dps * e0, o.shares * o.dps * e0, n.shares * n.dps * e1, null);
 	// Sin pareja: lo que se tenía en la fecha del otro año cobra o deja de cobrar por la empresa (orgánico); el resto, por las acciones.
-	for (const n of onlyNow) move(clamp(held(monthKey(year - 1, n.month)), 0, n.shares), n.shares, n.dps * e1);
-	for (const o of onlyOld) move(o.shares, clamp(held(monthKey(year, o.month)), 0, o.shares), o.dps * e0);
+	for (const n of onlyNow) {
+		const had = held(monthKey(year - 1, n.month));
+		step(null, n, clamp(had, 0, n.shares), n.shares, n.dps * e1, 0, n.shares * n.dps * e1, had);
+	}
+	for (const o of onlyOld) {
+		const kept = held(monthKey(year, o.month));
+		step(o, null, o.shares, clamp(kept, 0, o.shares), o.dps * e0, o.shares * o.dps * e0, 0, kept);
+	}
+	row.steps = steps.sort((x, y) => (x.monthNow ?? x.monthOld!) - (y.monthNow ?? y.monthOld!) || (x.monthOld ?? 0) - (y.monthOld ?? 0));
+	if (b && c && row.currency !== 'EUR') [row.fxBase, row.fxCurrent, row.atOldRate] = [b.local / (b.gross / 100), c.local / (c.gross / 100), Math.round(atOldRate)];
 	if (pairs.length) row.dpsChange = pairs.reduce((a, [, n]) => a + n.dps, 0) / pairs.reduce((a, [o]) => a + o.dps, 0) - 1;
 	row.fx = Math.round((c?.amount ?? 0) - atOldRate);
 	row.carry = Math.round(carry);

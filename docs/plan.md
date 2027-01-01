@@ -119,7 +119,7 @@ Objetivo: poder dejar de usar la hoja.
 - [ ] **4.2 Top 50 y su evolución** (RF-37), importando las fotos anuales de la hoja. 🟢
 - [x] **4.3 Dividendos por mes y año** con gráficos (RF-38): solapa «Historial» de `/dividendos`, con las vistas Evolución (acumulado del año frente al anterior, fecha en que se supera y previsión con el calendario), Mes (frente al mismo mes del año anterior, con la causa de cada diferencia y el texto para copiar), Valor y Tabla completa (valores en el orden de la cartera); en bruto, neto o por acción. Cálculo en `src/lib/engine/history.ts`. 🟢
 - [ ] **4.4 Evolución de la inversión** (RF-39). 🟢
-- [x] **4.5 Crecimiento de dividendos**: orgánico frente a compras (RF-40). 🟡 Mes a mes en la vista Mes del historial y, por año, en la solapa «Análisis crecimiento» de `/dividendos` (2.2.0): total y por valor, con orgánico, compras del año, arrastre del año anterior y tipo de cambio; método en [diseño](diseno.md#6-interfaz).
+- [x] **4.5 Crecimiento de dividendos**: orgánico frente a compras (RF-40). 🟡 Mes a mes en la vista Mes del historial y, por año, en la solapa «Análisis crecimiento» de `/dividendos` (2.2.0): total y por valor, con orgánico, compras y ventas del año y del anterior, y tipo de cambio; método en [diseño](diseno.md#6-interfaz).
 - [ ] **4.6 Importación de extractos CSV** de Degiro e Interactive Brokers (RF-09). 🔴
 - [x] **4.7 Importación desde MyInvestor contra su API** (RF-09): dividendos con su desglose de retenciones, compras y ventas. 🔴 Notas de diseño en [myinvestor.md](myinvestor.md).
 
@@ -325,6 +325,7 @@ Tareas que el propietario ha decidido dejar para mucho más adelante; no se abor
 | 2026-12-13 | `diseno.md` al día con las 2.0.1 a 2.0.3: orden de las solapas de dividendos, menú plegado y listas del móvil, iconos de los próximos dividendos. |
 | 2026-12-30 | M3.20 (2.1.0): menú «Dividendos» a «Próximos dividendos» y total de toda la historia en «Tabla completa» y «Valor» del historial. Comprobado con Playwright sobre datos inventados. Skill `add_movement` al día con la API en inglés (rutas `/operations/{id}`, `{portfolio}`, cuentas `DEPMYINV`); sin fecha dictada, pregunta en vez de poner la de hoy. Fusionado en `main` y desplegado. |
 | 2027-01-01 | Tarea 4.5 (2.2.0): solapa «Análisis crecimiento» en `/dividendos`, con selector de año (por defecto el último completo), bruto o neto, resumen, tabla por valor ordenable y resumen de todos los años (`src/lib/engine/growth.ts`). Método propuesto al propietario: emparejar cobro a cobro con el año anterior y separar arrastre y tipo de cambio; el método por acciones medias se descartó porque toma por orgánico un año con cobros parciales. Comprobado con Playwright sobre datos inventados a 390 y 1.280 px. Fusionado en `main` y desplegado: `/health` responde `ok 2.2.0 59544c2`. |
+| 2027-01-01 | 2.2.1, a petición del propietario: «Arrastre» pasa a llamarse «Compras y ventas del año anterior» (y «Compras», «Compras y ventas» del año); fuera el párrafo del método de años anteriores; la explicación al pasar el ratón, que el navegador recortaba, es ahora una ventana emergente propia con el cálculo de cada columna cobro a cobro (también al tocar en el móvil). El motor devuelve ese detalle (`steps`, cambios medios). Comprobado con Playwright sobre datos inventados. |
 
 ## Ideas para más adelante
 

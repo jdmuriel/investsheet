@@ -138,6 +138,21 @@ describe('crecimiento anual de los dividendos', () => {
 		}
 	});
 
+	it('detalle cobro a cobro: cada pareja con lo que aporta y, en divisa, los cambios medios', () => {
+		const h = buildHistory([...quarters(2030, 'DET', [100, 100, 100, 100], 1, 'USD', 1), ...quarters(2031, 'DET', [100, 100, 150, 150], 1.1, 'USD', 1.25)]);
+		const g = growth(h, 2031, 'bruto', { held: heldAt({ DET: { '2029-12': 100, '2031-07': 150 } }) });
+		const r = g.rows[0];
+		expect(r.steps.map((s) => [s.monthOld, s.monthNow])).toEqual([[3, 3], [6, 6], [9, 9], [12, 12]]);
+		// Junio: 100 acciones × 0,10 $ de subida al cambio de 2030 (1 $/€) = 10 €.
+		expect(r.steps[1]).toMatchObject({ old: { shares: 100, dps: 1, amount: 10000 }, now: { shares: 100 }, organic: 1000, purchases: 0, carry: 0 });
+		// Septiembre: 50 acciones más × 1,10 $ = 55 € de compras.
+		expect(r.steps[2]).toMatchObject({ organic: 1000, purchases: 5500, carry: 0 });
+		expect(r.steps[2].value).toBeCloseTo(110);
+		expect(r).toMatchObject({ fxBase: 1, fxCurrent: 1.25, atOldRate: 55000 });
+		const sum = (k: 'organic' | 'purchases' | 'carry') => r.steps.reduce((a, s) => a + s[k], 0);
+		expect([sum('organic'), sum('purchases'), sum('carry')]).toEqual([r.organic, r.purchases, r.carry]);
+	});
+
 	it('años analizables: desde el siguiente al primero con cobros hasta el último pedido', () => {
 		const h = buildHistory([pay('2028-05-05', 'Y', 1, 1), pay('2030-05-05', 'Y', 1, 1)]);
 		expect(growthYears(h, 2031)).toEqual([2031, 2030, 2029]);

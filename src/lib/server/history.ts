@@ -10,6 +10,8 @@ export interface PortfolioHistory {
 	splits: Split[];
 	/** Acciones de cada valor al final de un mes. */
 	heldAt: (month: Month) => (securityId: number) => number;
+	/** Acciones de cada valor con cobros al final de cada uno de los meses pedidos, leídas en una sola pasada. */
+	heldIn: (months: Month[]) => (securityId: number, month: Month) => number;
 }
 
 function dayBefore(date: string): string {
@@ -49,5 +51,11 @@ export function loadHistory(db: DatabaseSync, portfolioId: number): PortfolioHis
 		const shares = new Map(sharesAt(ops, ids.map((securityId) => ({ securityId, date }))).map((s, i) => [ids[i], s]));
 		return (securityId: number) => shares.get(securityId) ?? 0;
 	};
-	return { history, splits, heldAt };
+	const heldIn = (months: Month[]) => {
+		const ids = [...history.tickers.keys()];
+		const queries = months.flatMap((month) => ids.map((securityId) => ({ securityId, date: dayBefore(`${addMonths(month, 1)}-01`), key: `${securityId}|${month}` })));
+		const shares = new Map(sharesAt(ops, queries).map((s, i) => [queries[i].key, s]));
+		return (securityId: number, month: Month) => shares.get(`${securityId}|${month}`) ?? 0;
+	};
+	return { history, splits, heldAt, heldIn };
 }

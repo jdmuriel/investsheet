@@ -1,5 +1,6 @@
 import { error, redirect } from '@sveltejs/kit';
 import { annualDividend, changeEffect, sharesAt } from '#lib/engine/dividends.ts';
+import { growth, growthYears } from '#lib/engine/growth.ts';
 import { addMonths, compareMonth, comparisonText, evolution, monthOf, securityHistory, securityHistoryTotal, yearTotals, type Measure } from '#lib/engine/history.ts';
 import { expectedPayments, upcomingDividends } from '#lib/engine/upcoming.ts';
 import { deleteChange, listChanges } from '#lib/server/dividends.ts';
@@ -12,7 +13,7 @@ import type { Actions, PageServerLoad } from './$types';
  * Solapas de la página y vistas del historial. La última elegida se recuerda en las cookies `dividendos` e `historial`;
  * sin cookie, la primera de la lista.
  */
-const TABS = ['proximos', 'cambios', 'calendario', 'historial'] as const;
+const TABS = ['proximos', 'cambios', 'calendario', 'historial', 'crecimiento'] as const;
 const VIEWS = ['evolucion', 'mes', 'valor', 'tabla'] as const;
 export type Tab = (typeof TABS)[number];
 export type View = (typeof VIEWS)[number];
@@ -81,6 +82,27 @@ export const load: PageServerLoad = ({ url, locals, cookies }) => {
 		const months = [monthOf(today), addMonths(monthOf(today), 1)];
 		const expected = expectedPayments(rows, months);
 		return { ...base, tab, today, measure: money, upcoming: upcomingDividends(history, expected, months, money, { today, splits, heldAt }) };
+	}
+
+	if (tab === 'crecimiento') {
+		// Crecimiento de un año completo frente al anterior: orgánico, compras, arrastre y divisa (RF-40).
+		const money: Measure = measureAsked === 'neto' ? 'neto' : 'bruto';
+		const { history, splits, heldIn } = loadHistory(db, portfolioId);
+		const years = growthYears(history, currentYear - 1);
+		const asked = Number(url.searchParams.get('anio'));
+		const year = years.includes(asked) ? asked : (years[0] ?? currentYear - 1);
+		// Acciones a fin de cada mes desde diciembre de dos años antes del más antiguo, para todos los años de una vez.
+		const months: string[] = [];
+		for (let mo = `${(years.at(-1) ?? year) - 2}-12`; mo <= `${Math.max(year, years[0] ?? year)}-12`; mo = addMonths(mo, 1)) months.push(mo);
+		const held = heldIn(months);
+		const all = years.map((y) => growth(history, y, money, { splits, held }));
+		const selected = all.find((g) => g.year === year) ?? growth(history, year, money, { splits, held });
+		const inPortfolio = new Set(rows.map((r) => r.id));
+		const rank = (id: number) => sortOrder[id] ?? (inPortfolio.has(id) ? 1e9 : 2e9);
+		selected.rows.sort((a, b) => rank(a.securityId) - rank(b.securityId) || a.ticker.localeCompare(b.ticker));
+		// Un resumen por año, sin las filas de cada valor.
+		const overview = all.map((g) => ({ year: g.year, total: g.total, baseTotal: g.baseTotal, diff: g.diff, organic: g.organic, purchases: g.purchases, carry: g.carry, fx: g.fx, unexplained: g.unexplained }));
+		return { ...base, tab, measure: money, years, year, growth: selected, overview };
 	}
 
 	// Historial de cobros (RF-38, RF-40).

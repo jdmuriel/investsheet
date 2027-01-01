@@ -3,6 +3,7 @@
 	import { eur } from '#lib/format.ts';
 	import Calendario from './Calendario.svelte';
 	import Cambios from './Cambios.svelte';
+	import Crecimiento from './Crecimiento.svelte';
 	import Historial from './Historial.svelte';
 	import Proximos from './Proximos.svelte';
 	import { link } from './link.ts';
@@ -13,7 +14,8 @@
 		['proximos', 'Próximos dividendos'],
 		['cambios', 'Cambios de dividendo'],
 		['calendario', 'Calendario previsto'],
-		['historial', 'Historial']
+		['historial', 'Historial'],
+		['crecimiento', 'Análisis crecimiento']
 	] as const;
 </script>
 
@@ -36,6 +38,8 @@
 		<Calendario {data} />
 	{:else if data.tab === 'proximos'}
 		<Proximos {data} />
+	{:else if data.tab === 'crecimiento'}
+		<Crecimiento {data} />
 	{:else}
 		<Historial {data} />
 	{/if}

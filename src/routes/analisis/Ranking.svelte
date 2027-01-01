@@ -7,7 +7,7 @@
 	 * coste, resultado y dividendo bruto previsto, hoy o al cierre de un año anterior. Sale del cuadro de cartera
 	 * (`#lib/engine/portfolio.ts`) calculado a esa fecha.
 	 */
-	let { data }: { data: PageData } = $props();
+	let { data }: { data: Extract<PageData, { purchases: null }> } = $props();
 	type Row = (typeof data.rows)[number];
 	const t = $derived(data.totals);
 	const asOf = $derived(data.year ? `${data.year}-12-31` : null);

@@ -1,9 +1,13 @@
 <script lang="ts">
+	import Compras from './Compras.svelte';
 	import Ranking from './Ranking.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
-	const TABS = [['ranking', 'Ranking']] as const;
+	const TABS = [
+		['ranking', 'Ranking'],
+		['compras', 'Compras']
+	] as const;
 </script>
 
 <div class="analisis">
@@ -15,7 +19,11 @@
 		{/each}
 	</nav>
 
-	<Ranking {data} />
+	{#if data.purchases}
+		<Compras portfolioId={data.portfolioId} view={data.purchases} />
+	{:else}
+		<Ranking {data} />
+	{/if}
 </div>
 
 <style>

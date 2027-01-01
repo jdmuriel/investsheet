@@ -1,11 +1,12 @@
 import { redirect } from '@sveltejs/kit';
 import { refreshMarketIfStale, yearEndsWithPrices } from '#lib/server/market.ts';
 import { loadPortfolio } from '#lib/server/portfolio.ts';
+import { loadPurchases } from '#lib/server/purchases.ts';
 import { getDb } from '#lib/server/store.ts';
 import type { PageServerLoad } from './$types';
 
 /** Solapas de la página. La última elegida se recuerda en la cookie `analisis`; sin cookie, la primera. */
-const TABS = ['ranking'] as const;
+const TABS = ['ranking', 'compras'] as const;
 export type Tab = (typeof TABS)[number];
 const YEAR = 60 * 60 * 24 * 365;
 
@@ -23,6 +24,8 @@ export const load: PageServerLoad = async ({ url, locals, cookies }) => {
 	const tab: Tab = (TABS as readonly string[]).includes(asked ?? '') ? (asked as Tab) : (TABS as readonly string[]).includes(cookies.get('analisis') ?? '') ? (cookies.get('analisis') as Tab) : TABS[0];
 	if (asked === tab) cookies.set('analisis', tab, { path: '/', maxAge: YEAR, httpOnly: false, sameSite: 'lax' });
 
+	if (tab === 'compras') return { portfolioId, tab, purchases: loadPurchases(db, portfolioId, url.searchParams, today) };
+
 	// Ranking (solapa `Análisis cartera` de la hoja): hoy o al cierre de un año anterior del que haya precios de diciembre.
 	const years = yearEndsWithPrices(db, Number(today.slice(0, 4)));
 	const year = Number(url.searchParams.get('anio')) || null;
@@ -33,6 +36,7 @@ export const load: PageServerLoad = async ({ url, locals, cookies }) => {
 	return {
 		portfolioId,
 		tab,
+		purchases: null,
 		years,
 		year: asOf ? year : null,
 		rows: portfolio.rows.map((r) => ({
